@@ -84,5 +84,22 @@ def run(settings_path: str, scope_path: str) -> int:
         print(f"{KO}{type(exc).__name__} : {str(exc)[:200]}")
         print(f"{INFO}clé valide ? nom du modèle correct ? crédit disponible chez le fournisseur ?")
 
+    # 4) Protection de la base locale
+    print("\n4. Protection de la base (coffre, missions, journal)")
+    try:
+        from .core.crypto import key_from_settings
+        source = key_from_settings(settings)[1]
+        weak = "fichier" in source
+        print(f"{INFO if weak else OK}clé de chiffrement : {source}")
+        if weak:
+            print(f"{INFO}conseil : pip install keyring (clé dans le Gestionnaire d'identification Windows) "
+                  "ou définir INOVA_PASSPHRASE ; activer aussi BitLocker sur le disque")
+        sec = settings.get("security", {})
+        print(f"{OK if sec.get('encrypt_missions', True) else INFO}missions chiffrées : "
+              f"{'oui' if sec.get('encrypt_missions', True) else 'non (security.encrypt_missions)'}")
+    except Exception as exc:
+        problems += 1
+        print(f"{KO}{type(exc).__name__} : {exc}")
+
     print("\n" + ("Tout est prêt." if not problems else f"{problems} problème(s) à corriger."))
     return 1 if problems else 0

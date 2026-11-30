@@ -4,7 +4,8 @@
 Chaque dossier runs/<mission>/ contient :
   rapport.md · audit.jsonl · usage.jsonl · evidence_index.json
   cloud_outbox.jsonl (si route CLOUD) · mission.json (détail) · summary.json (résumé)
-Tout reste en LOCAL (dossier non versionné).
+Tout reste en LOCAL (dossier non versionné). mission.json contient les textes RÉELS :
+il est chiffré (mission.json.enc, même clé que le coffre) si security.encrypt_missions est vrai.
 """
 from __future__ import annotations
 
@@ -13,6 +14,8 @@ import re
 import time
 from dataclasses import asdict
 from pathlib import Path
+
+from .crypto import json_exists, key_from_settings, read_json, write_json
 
 RUN_NAME = re.compile(r"^[A-Za-z0-9_.-]+$")
 
@@ -72,15 +75,16 @@ def save_mission(ctx) -> dict:
         "duration_s": mission["budget"]["elapsed_s"],
         "outbox_leaks": len(ctx.outbox_check.get("leaks", [])) if ctx.outbox_check else 0,
     }
-    (ctx.run_dir / "mission.json").write_text(json.dumps(mission, ensure_ascii=False, indent=1), encoding="utf-8")
-    (ctx.run_dir / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
+    key = key_from_settings(ctx.settings)[0] if ctx.settings.get("security", {}).get("encrypt_missions", True) else None
+    write_json(ctx.run_dir / "mission.json", mission, key)
+    write_json(ctx.run_dir / "summary.json", summary, key)
     return summary
 
 
-def load_mission(run_dir: Path) -> dict:
+def load_mission(run_dir: Path, key: bytes | None = None) -> dict:
     """Tout ce dont l'interface a besoin pour afficher une mission (nouvelle ou passée)."""
     run_dir = Path(run_dir)
-    data = json.loads((run_dir / "mission.json").read_text(encoding="utf-8"))
+    data = read_json(run_dir / "mission.json", key)
     data["audit"] = _read_jsonl(run_dir / "audit.jsonl")
     data["outbox"] = _read_jsonl(run_dir / "cloud_outbox.jsonl")
     report = run_dir / "rapport.md"
@@ -88,17 +92,20 @@ def load_mission(run_dir: Path) -> dict:
     return data
 
 
-def list_missions(runs_root: Path) -> list[dict]:
+def list_missions(runs_root: Path, key: bytes | None = None) -> list[dict]:
     out = []
     if runs_root.exists():
-        for f in runs_root.glob("*/summary.json"):
+        for d in runs_root.iterdir():
+            f = d / "summary.json"
+            if not d.is_dir() or not json_exists(f):
+                continue
             try:
-                summ = json.loads(f.read_text(encoding="utf-8"))
+                summ = read_json(f, key)
                 if "severity" not in summ:        # missions enregistrées avant l'ajout du champ
-                    mission = json.loads((f.parent / "mission.json").read_text(encoding="utf-8"))
+                    mission = read_json(f.parent / "mission.json", key)
                     summ["severity"] = _severity(mission.get("findings", []))
                 out.append(summ)
-            except (OSError, ValueError):
+            except (OSError, ValueError, RuntimeError):
                 continue
     return sorted(out, key=lambda s: s.get("started_at", ""), reverse=True)
 
@@ -108,6 +115,6 @@ def resolve_run(runs_root: Path, name: str) -> Path:
     if not RUN_NAME.match(name or ""):
         raise ValueError("nom de mission invalide")
     path = (runs_root / name).resolve()
-    if path.parent != runs_root.resolve() or not (path / "mission.json").exists():
+    if path.parent != runs_root.resolve() or not json_exists(path / "mission.json"):
         raise FileNotFoundError("mission introuvable")
     return path

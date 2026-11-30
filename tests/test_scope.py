@@ -25,8 +25,11 @@ def test_mandat_date(scope):
 def test_priorisation_ssvc(scope):
     critique = Finding(id="F1", title="x", asset="https://demo.inova-lab.local/a",
                        severity="critical", cvss=9.8, epss=0.9, internet_facing=True)
-    faible = Finding(id="F2", title="y", asset="https://demo.inova-lab.local/b",
+    faible = Finding(id="F2", title="y", asset="https://intranet.example/b",
                      severity="low", cvss=3.1, epss=0.0)
+    scope = {**scope, "asset_criticality": {"intranet.example": "basse"}, "public_well_being": "minimal",
+             "targets": scope["targets"]}
+    scope["asset_criticality"]["demo.inova-lab.local"] = "haute"
     assert decide(critique, scope) == "ACT"
     assert decide(faible, scope) == "TRACK"
 

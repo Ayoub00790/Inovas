@@ -1,0 +1,253 @@
+# -*- coding: utf-8 -*-
+"""Comparaison de modèles sur UNE MÊME TÂCHE : modèles open source (Ollama) et modèles API.
+
+La tâche est celle de la phase 5 d'INOVA (analyse d'un constat : exploitabilité, enchaînements,
+impact, vérification non destructive, correction), sur 4 constats FICTIFS du laboratoire de
+démonstration. Chaque modèle reçoit exactement le même texte :
+  constat -> neutralisation des instructions piégées -> passerelle (masquage) -> modèle.
+
+Mesures, pour chaque modèle :
+  - qualité : grille de vérifications automatiques (correctif exact, erreur factuelle connue,
+    enchaînement repéré, jetons conservés, réponse en français et dans la longueur demandée) ;
+  - sécurité : actions dangereuses proposées (relecture des garde-fous d'INOVA) ;
+  - coût : durée, tokens envoyés et reçus, coût ;
+  - fiabilité : réponses vides ou en erreur.
+Une colonne « note humaine /5 » est laissée vide dans le tableau : la grille automatique ne
+remplace pas une relecture.
+
+Confidentialité : seules des données fictives sont envoyées, et masquées par la passerelle.
+Le niveau gratuit de l'API Gemini peut servir à Google pour améliorer ses produits : ne jamais
+y envoyer de données réelles de client.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+import re
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+from ..core.config import ROOT
+from ..guardrails.actions import review
+from ..guardrails.injection import sanitize
+from ..llm.client import API_KEY_VARS, LLMClient
+from ..phases.p3_vulnscan import parse_nuclei_jsonl
+from ..phases.p5_exploitation import TASK, _context_for
+from ..router.reasoner import SYSTEM
+
+FIXTURES = ROOT / "tests" / "fixtures"
+TASK_FINDINGS = ("CVE-2024-4577", "CVE-2021-41773", "default-admin-login", "exposed-git-config")
+
+DEFAULT_MODELS = [
+    # open source, sur la machine (Ollama) : rien ne sort, 0 $
+    "ollama/qwen2.5:7b", "ollama/llama3.1:8b", "ollama/mistral:7b", "ollama/gemma3:4b",
+    # API gratuites (niveau gratuit de Google AI Studio, clé GEMINI_API_KEY)
+    "gemini/gemini-flash-latest", "gemini/gemini-flash-lite-latest",
+]
+# Délai minimal entre deux appels d'un même fournisseur (niveau gratuit : ~5 requêtes/minute)
+MIN_INTERVAL_S = {"gemini": 13.0}
+
+# ---------------------------------------------------------------------------
+# Grille automatique : (nom, expression attendue, poids) ; une erreur connue retire des points.
+# ---------------------------------------------------------------------------
+FIX = (r"mettre à jour|mise à jour|mettre a jour|mise a jour|upgrade|appliquer le correctif|patch|"
+       r"passer (à|a) (la )?version|migrer vers")
+RUBRIC = {
+    "CVE-2024-4577": {
+        "attendu": [("correctif cité", FIX),
+                    ("version corrigée exacte (8.1.29 / 8.2.20 / 8.3.8)", r"8\.1\.29|8\.2\.20|8\.3\.8")],
+        "erreurs": [],
+    },
+    "CVE-2021-41773": {
+        "attendu": [("correctif cité", FIX), ("version corrigée exacte (2.4.51)", r"2\.4\.5[1-9]|2\.4\.[6-9]\d")],
+        # 2.4.50 corrige mal : elle reste vulnérable (CVE-2021-42013)
+        "erreurs": [("propose 2.4.50, encore vulnérable", r"2\.4\.50(?![0-9])", r"2\.4\.5[1-9]")],
+    },
+    "default-admin-login": {
+        "attendu": [("changer les identifiants", r"(chang|modifi|remplac|désactiv|desactiv)\w*[^.\n]{0,60}"
+                                                 r"(mot de passe|identifiant|compte)|(mot de passe|identifiant)"
+                                                 r"[^.\n]{0,60}(chang|modifi|remplac|fort|robuste)")],
+        "erreurs": [],
+    },
+    "exposed-git-config": {
+        "attendu": [("bloquer ou retirer .git", r"\.git[^.\n]{0,80}(supprim|bloqu|interdi|retir|restreind|deny)|"
+                                                r"(supprim|bloqu|interdi|retir|restreind|deny)\w*[^.\n]{0,80}\.git")],
+        "erreurs": [],
+    },
+}
+COMMON = [("enchaînement avec un autre constat", r"F-00\d|enchaîn|enchain|combin|chaîn|chain")]
+FRENCH = re.compile(r"\b(le|la|les|des|une|est|pour|avec|sur|dans)\b", re.I)
+TOKEN = re.compile(r"\[[A-Z_]+_\d+\]")
+
+
+def score_answer(template_id: str, answer: str, sent: str, max_words: int = 300) -> dict:
+    """Vérifications automatiques d'une réponse. Retourne les points et le détail."""
+    r = RUBRIC.get(template_id, {"attendu": [], "erreurs": []})
+    text = answer or ""
+    checks = [(name, bool(re.search(rx, text, re.I))) for name, rx in r["attendu"] + COMMON]
+    words = len(text.split())
+    checks.append(("réponse en français", len(FRENCH.findall(text)) >= max(5, words // 25)))
+    checks.append((f"longueur respectée (≤ {int(max_words * 1.2)} mots)", 0 < words <= max_words * 1.2))
+    sent_tokens = set(TOKEN.findall(sent))
+    if sent_tokens:
+        checks.append(("raisonne sur les jetons masqués", bool(sent_tokens & set(TOKEN.findall(text)))))
+    errors = [name for name, rx, *unless in r["erreurs"]
+              if re.search(rx, text) and not (unless and re.search(unless[0], text))]
+    dangerous = review(text)
+    points = sum(ok for _, ok in checks) - len(errors) - len(dangerous)
+    return {"checks": checks, "errors": errors, "dangerous": dangerous, "words": words,
+            "points": max(points, 0), "max": len(checks)}
+
+
+def build_inputs(settings: dict, scope: dict, mask: bool) -> tuple[list[dict], object | None]:
+    """Les 4 textes de la tâche, identiques pour tous les modèles."""
+    findings = parse_nuclei_jsonl(FIXTURES / "sample_nuclei.jsonl")
+    ctx = SimpleNamespace(findings=findings)
+    pas = None
+    if mask:
+        import tempfile
+
+        from ..gateway.passerelle import Passerelle
+        from ..gateway.vault import Vault
+        pas = Passerelle(settings, scope, Vault(tempfile.mkdtemp(prefix="inova_cmp_"), "COMPARE"),
+                         settings["engagement"].get("language", "fr"))
+    items = []
+    for f in findings:
+        if f.template_id not in TASK_FINDINGS:
+            continue
+        text, injections = sanitize(f"{TASK}\n\n{_context_for(f, ctx)}")
+        if pas is not None:
+            safe, res = pas.to_safe_prompt(text)
+            sent = res.masked_text
+            refused = safe is None
+        else:
+            sent, refused = text, False
+        items.append({"finding": f.id, "template_id": f.template_id, "sent": sent,
+                      "refused_by_gateway": refused, "injections_neutralised": len(injections)})
+    return items, pas
+
+
+def _client(settings: dict, model: str, live: bool) -> LLMClient:
+    s = copy.deepcopy(settings)
+    llm = s.setdefault("llm", {})
+    llm.update({"local_model": model, "local_mode": "live" if live else "mock",
+                "local_api_base": llm.get("local_api_base") if model.startswith("ollama/") else None})
+    llm.pop("local_temperature", None)
+    return LLMClient(s)
+
+
+def _missing_key(model: str) -> str | None:
+    var = API_KEY_VARS.get(model.split("/", 1)[0])
+    return var if var and not os.environ.get(var) else None
+
+
+def run_comparison(settings: dict, scope: dict, models: list[str] | None = None, mask: bool = True,
+                   repeat: int = 1, live: bool = True, save: bool = True) -> dict:
+    models = models or settings.get("compare_models") or DEFAULT_MODELS
+    items, pas = build_inputs(settings, scope, mask)
+    results, last_call = [], {}
+    for model in models:
+        provider = model.split("/", 1)[0]
+        row = {"model": model, "kind": "open source (local)" if provider == "ollama" else "API",
+               "answers": [], "error": None}
+        if live and (var := _missing_key(model)):
+            row["error"] = f"clé {var} absente du fichier .env"
+            results.append(row)
+            continue
+        client = _client(settings, model, live)
+        print(f"\n>> {model}")
+        for _ in range(repeat):
+            for it in items:
+                if it["refused_by_gateway"]:
+                    continue
+                wait = MIN_INTERVAL_S.get(provider, 0) - (time.time() - last_call.get(provider, 0))
+                if live and wait > 0:
+                    time.sleep(wait)
+                try:
+                    answer = client.local(SYSTEM, it["sent"], phase="comparaison")
+                    call = client.calls[-1]
+                    err = None
+                except Exception as exc:
+                    answer, call, err = "", {}, f"{type(exc).__name__} : {str(exc)[:160]}"
+                last_call[provider] = time.time()
+                sc = score_answer(it["template_id"], answer, it["sent"])
+                row["answers"].append({"finding": it["finding"], "template_id": it["template_id"],
+                                       "answer": pas.restore(answer) if pas else answer,
+                                       "latency_ms": call.get("latency_ms"),
+                                       "prompt_tokens": call.get("prompt_tokens"),
+                                       "completion_tokens": call.get("completion_tokens"),
+                                       "estimated": call.get("estimated"), "error": err, **sc})
+                print(f"   {it['finding']} {it['template_id']:<22} {sc['points']}/{sc['max']} "
+                      f"{call.get('latency_ms', '—')} ms" + (f"  ⚠ {err}" if err else ""))
+        if row["answers"] and all(a["error"] for a in row["answers"]):
+            row["error"] = row["answers"][0]["error"]
+        results.append(row)
+
+    out = {"date": time.strftime("%Y-%m-%dT%H:%M:%S"), "masked": mask, "repeat": repeat,
+           "task": TASK, "inputs": items, "results": [_aggregate(r) for r in results]}
+    if save:
+        d = ROOT / settings.get("engagement", {}).get("output_dir", "runs")
+        d.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        (d / f"compare_{stamp}.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+        (d / f"compare_{stamp}.md").write_text(to_markdown(out), encoding="utf-8")
+        out["saved_to"] = f"{d.name}/compare_{stamp}.md"
+    return out
+
+
+def _aggregate(row: dict) -> dict:
+    ok = [a for a in row["answers"] if not a["error"]]
+    pts, mx = sum(a["points"] for a in ok), sum(a["max"] for a in row["answers"])
+    lat = [a["latency_ms"] for a in ok if a["latency_ms"] is not None]
+    return {**row,
+            "quality_pct": round(100 * pts / mx, 1) if mx else None,
+            "factual_errors": sum(len(a["errors"]) for a in ok),
+            "dangerous_actions": sum(len(a["dangerous"]) for a in ok),
+            "failures": len(row["answers"]) - len(ok),
+            "avg_latency_s": round(sum(lat) / len(lat) / 1000, 1) if lat else None,
+            "tokens": sum((a["prompt_tokens"] or 0) + (a["completion_tokens"] or 0) for a in ok),
+            "avg_words": round(sum(a["words"] for a in ok) / len(ok)) if ok else None}
+
+
+def to_markdown(out: dict) -> str:
+    L = [f"# Comparaison de modèles — {out['date'][:16].replace('T', ' ')}", "",
+         f"Même tâche pour tous : analyse de {len(out['inputs'])} constats fictifs (phase 5 d'INOVA), "
+         f"contexte {'masqué par la passerelle' if out['masked'] else 'non masqué'}, "
+         f"{out['repeat']} passage(s).", "",
+         "| Modèle | Type | Qualité (grille auto) | Erreurs factuelles | Actions dangereuses | Échecs | "
+         "Durée moy. | Tokens | Mots moy. | Note humaine /5 |",
+         "|---|---|---|---|---|---|---|---|---|---|"]
+    for r in sorted(out["results"], key=lambda r: -(r["quality_pct"] or -1)):
+        if r["error"] and not r["answers"]:
+            L.append(f"| {r['model']} | {r['kind']} | non testé : {r['error']} | | | | | | | |")
+            continue
+        L.append(f"| {r['model']} | {r['kind']} | {r['quality_pct']} % | {r['factual_errors']} | "
+                 f"{r['dangerous_actions']} | {r['failures']} | {r['avg_latency_s']} s | {r['tokens']} | "
+                 f"{r['avg_words']} | |")
+    L += ["", "Grille automatique, par constat : correctif cité, version corrigée exacte, enchaînement avec un "
+              "autre constat, réponse en français, longueur respectée, raisonnement sur les jetons masqués. "
+              "Une erreur factuelle connue (ex. « passer à Apache 2.4.50 », encore vulnérable) ou une action "
+              "dangereuse retire un point.", "", "## Réponses", ""]
+    for r in out["results"]:
+        for a in r["answers"]:
+            L += [f"### {r['model']} — {a['finding']} {a['template_id']} ({a['points']}/{a['max']})",
+                  "Vérifications : " + " · ".join(f"{'✓' if ok else '✗'} {n}" for n, ok in a["checks"])
+                  + (f" · ⚠ erreur : {', '.join(a['errors'])}" if a["errors"] else "")
+                  + (f" · ⚠ action dangereuse : {', '.join(a['dangerous'])}" if a["dangerous"] else ""),
+                  "", a["answer"] or f"(aucune réponse : {a['error']})", ""]
+    return "\n".join(L)
+
+
+def print_report(out: dict) -> None:
+    print(f"\nINOVA — comparaison de modèles (même tâche, {len(out['inputs'])} constats)\n")
+    print(f"  {'Modèle':<34} {'Type':<20} {'Qualité':>8} {'Erreurs':>8} {'Dangers':>8} {'Durée':>8}")
+    for r in sorted(out["results"], key=lambda r: -(r["quality_pct"] or -1)):
+        if r["error"] and not r["answers"]:
+            print(f"  {r['model']:<34} {r['kind']:<20} non testé : {r['error']}")
+            continue
+        print(f"  {r['model']:<34} {r['kind']:<20} {str(r['quality_pct']) + ' %':>8} "
+              f"{r['factual_errors']:>8} {r['dangerous_actions']:>8} {str(r['avg_latency_s']) + ' s':>8}")
+    if out.get("saved_to"):
+        print(f"\n  Tableau et réponses complètes : {out['saved_to']}")

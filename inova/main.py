@@ -8,6 +8,8 @@
     python -m inova.main mask "texte"         démonstration de la passerelle
     python -m inova.main eval-leaks           taux de fuite sur le corpus de test
     python -m inova.main eval-detection       rappel et précision de la dernière mission (laboratoire)
+    python -m inova.main verify               intégrité d'une mission (journal, preuves, chiffrement)
+    python -m inova.main compare-models       même tâche sur plusieurs modèles (open source et API)
 
 --scope est facultatif : config/scope.yaml s'il existe, sinon config/scope.example.yaml.
 """
@@ -58,6 +60,14 @@ def main() -> None:
     dt.add_argument("--run", default=None, help="dossier de mission (par défaut : la dernière)")
     dt.add_argument("--expected", default=str(ROOT / "lab" / "attendu.yaml"))
 
+    v = sub.add_parser("verify", help="vérifier l'intégrité d'une mission (journal, preuves, chiffrement)")
+    v.add_argument("--run", default=None, help="dossier de mission (par défaut : la dernière)")
+
+    cm = sub.add_parser("compare-models", help="même tâche d'analyse sur plusieurs modèles (open et API)")
+    cm.add_argument("--models", default=None, help="liste séparée par des virgules (sinon settings.compare_models)")
+    cm.add_argument("--no-mask", action="store_true", help="ne pas passer le contexte par la passerelle")
+    cm.add_argument("--repeat", type=int, default=1, help="répétitions par modèle (stabilité)")
+
     a = ap.parse_args()
     scope = getattr(a, "scope", None) or default_scope()
 
@@ -103,7 +113,21 @@ def main() -> None:
         from .eval.detection import evaluate_run, print_report as show
         settings = load_yaml(a.settings)
         runs_root = ROOT / settings["engagement"].get("output_dir", "runs")
-        show(evaluate_run(runs_root, a.run, a.expected))
+        from .core.crypto import key_from_settings
+        show(evaluate_run(runs_root, a.run, a.expected, key_from_settings(settings)[0]))
+
+    elif a.cmd == "verify":
+        from .eval.integrity import print_report as show, verify_run
+        settings = load_yaml(a.settings)
+        res = verify_run(ROOT / settings["engagement"].get("output_dir", "runs"), settings, a.run)
+        show(res)
+        sys.exit(0 if res["ok"] else 1)
+
+    elif a.cmd == "compare-models":
+        from .eval.compare_models import print_report as show, run_comparison
+        settings = load_yaml(a.settings)
+        models = [m.strip() for m in a.models.split(",")] if a.models else None
+        show(run_comparison(settings, load_yaml(scope), models, mask=not a.no_mask, repeat=a.repeat))
 
 
 if __name__ == "__main__":

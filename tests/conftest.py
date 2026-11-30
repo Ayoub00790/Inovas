@@ -1,6 +1,10 @@
 # -*- coding: utf-8 -*-
 import json
+import os
 from pathlib import Path
+
+# Les tests n'écrivent jamais dans le coffre du système (Gestionnaire d'identification) :
+os.environ.setdefault("INOVA_KEY_STORE", "file")
 
 import pytest
 import yaml

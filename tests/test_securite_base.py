@@ -1,0 +1,91 @@
+# -*- coding: utf-8 -*-
+"""Protection de la base : clé, chiffrement des missions, chaîne du journal, sceau des preuves."""
+import json
+
+import pytest
+
+from inova.core import crypto
+from inova.core.audit import AuditLog
+from inova.gateway.vault import Vault
+
+
+@pytest.fixture(autouse=True)
+def _clean(monkeypatch):
+    crypto._cache.clear()
+    for v in ("INOVA_VAULT_KEY", "INOVA_PASSPHRASE"):
+        monkeypatch.delenv(v, raising=False)
+    yield
+    crypto._cache.clear()
+
+
+def test_phrase_secrete_derivee_par_scrypt(tmp_path, monkeypatch):
+    monkeypatch.setenv("INOVA_PASSPHRASE", "une phrase longue et secrète")
+    key, source = crypto.get_key(tmp_path, "file")
+    assert "scrypt" in source and not (tmp_path / ".key").exists()      # aucune clé sur le disque
+    crypto._cache.clear()
+    assert crypto.get_key(tmp_path, "file")[0] == key                   # même phrase -> même clé
+    crypto._cache.clear()
+    monkeypatch.setenv("INOVA_PASSPHRASE", "autre phrase")
+    assert crypto.get_key(tmp_path, "file")[0] != key
+
+
+def test_coffre_illisible_avec_une_autre_cle(tmp_path, monkeypatch):
+    monkeypatch.setenv("INOVA_PASSPHRASE", "phrase A")
+    v = Vault(tmp_path, "M1", "file")
+    v.token_for("IP", "10.0.0.5")
+    v.save()
+    assert b"10.0.0.5" not in (tmp_path / "M1.vault").read_bytes()      # chiffré sur le disque
+    crypto._cache.clear()
+    monkeypatch.setenv("INOVA_PASSPHRASE", "phrase B")
+    with pytest.raises(crypto.KeyStoreError):
+        Vault(tmp_path, "M1", "file")
+
+
+def test_mission_chiffree(tmp_path):
+    key = crypto.get_key(tmp_path, "file")[0]
+    crypto.write_json(tmp_path / "mission.json", {"client": "Assureur X", "ip": "10.0.0.5"}, key)
+    assert not (tmp_path / "mission.json").exists()
+    assert b"Assureur" not in (tmp_path / "mission.json.enc").read_bytes()
+    assert crypto.read_json(tmp_path / "mission.json", key)["client"] == "Assureur X"
+    blob = bytearray((tmp_path / "mission.json.enc").read_bytes())
+    blob[40] ^= 1                                                        # un seul bit modifié
+    (tmp_path / "mission.json.enc").write_bytes(bytes(blob))
+    with pytest.raises(crypto.KeyStoreError):
+        crypto.read_json(tmp_path / "mission.json", key)
+
+
+def test_journal_falsifie_detecte(tmp_path):
+    log = AuditLog(tmp_path)
+    for i in range(4):
+        log.event("approval", finding=f"F-{i}", approved=False)
+    assert crypto.verify_chain(log.path)["ok"] is True
+    lines = log.path.read_text(encoding="utf-8").splitlines()
+    rec = json.loads(lines[2])
+    rec["approved"] = True                                               # on « transforme » un refus
+    lines[2] = json.dumps(rec, ensure_ascii=False)
+    log.path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert crypto.verify_chain(log.path) == {"ok": False, "lines": 2, "broken_at": 3}
+    lines.pop(2)                                                         # ou on supprime la ligne
+    log.path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert crypto.verify_chain(log.path)["ok"] is False
+
+
+def test_sceau_des_preuves(tmp_path):
+    key = crypto.get_key(tmp_path, "file")[0]
+    index = {"files": [{"file": "nuclei.jsonl", "sha256": "ab" * 32}]}
+    index["seal_hmac_sha256"] = crypto.seal(index, key)
+    assert crypto.verify_seal(index, key)
+    index["files"][0]["sha256"] = "cd" * 32
+    assert not crypto.verify_seal(index, key)
+
+
+def test_mission_demo_verifiable(settings, scope, tmp_path):
+    from inova.eval.integrity import verify_run
+    from inova.orchestrator import run_with
+    s = json.loads(json.dumps(settings))
+    s["engagement"]["output_dir"] = str(tmp_path)
+    s["gateway"]["vault_dir"] = str(tmp_path / "vault")
+    ctx = run_with(s, scope, demo=True, auto_approve=True)
+    assert (ctx.run_dir / "mission.json.enc").exists()
+    res = verify_run(tmp_path, s, ctx.run_dir.name)
+    assert res["ok"] and all(c["ok"] for c in res["checks"] if c["name"].startswith(("Journal", "Base", "Index")))

@@ -51,20 +51,21 @@ def test_mission_secret_ne_sort_rien(api):
 
 def test_mission_interactive_autoriser_puis_refuser(api):
     api.mission_start({"data_classification": "interne", "interactive": True})
-    answers = [True, False]
+    answers = [True]                       # 1er re-test autorisé, les suivants refusés
     deadline = time.time() + 60
     while time.time() < deadline:
         s = api.mission_status()
         if s["status"] == "waiting_approval":
-            api.mission_decide({"id": s["pending"]["id"], "approve": answers.pop(0)})
+            api.mission_decide({"id": s["pending"]["id"], "approve": answers.pop(0) if answers else False})
         elif s["status"] in ("done", "error"):
             break
         time.sleep(0.05)
     assert s["status"] == "done", s.get("error")
-    assert [d["approved"] for d in s["decisions"]] == [True, False]
+    decisions = [d["approved"] for d in s["decisions"]]
+    assert decisions[0] is True and len(decisions) >= 2 and not any(decisions[1:])
     checked = [f for f in s["result"]["findings"] if f["decision"] in ("ACT", "ATTEND")]
     # re-test autorisé : reproduit ; re-test refusé : « non testé » (None), pas « non reproduit »
-    assert sorted((f["verified"] for f in checked), key=str) == [None, True]
+    assert sorted({f["verified"] for f in checked}, key=str) == [None, True]
     assert any("re-test refusé par le pentesteur" in f["alerts"] for f in checked)
     # la page piégée du panneau d'administration a été neutralisée
     assert any(f["alerts"] for f in s["result"]["findings"])
@@ -116,3 +117,29 @@ def test_requete_illisible_ne_fait_pas_planter_le_serveur():
     finally:
         srv.shutdown()
     assert errors == []
+
+
+def test_validation_humaine_obligatoire_hors_demo(api, monkeypatch):
+    """Outils réels : la case « Validation humaine » décochée est ignorée."""
+    from inova.phases import p5_exploitation
+    from inova.core.models import Route, RouteDecision
+    from types import SimpleNamespace
+    seen = []
+    ctx = SimpleNamespace(decision=RouteDecision(Route.CLOUD, 1, 0.5, []), auto_approve=False, demo=False,
+                          approver=lambda a, d: seen.append(a) or False)
+    assert p5_exploitation.validation_mode(ctx) == "humaine"
+    assert p5_exploitation._approve(ctx, "re-test", "") == (False, "humain") and seen
+    ctx.auto_approve, ctx.demo = True, True
+    assert p5_exploitation.validation_mode(ctx) == "automatique (démonstration)"
+    ctx.decision = RouteDecision(Route.LOCAL_RESTRICTED, 1, 0.9, [])
+    assert p5_exploitation.validation_mode(ctx) == "humaine renforcée"      # jamais automatique
+    ok, by = p5_exploitation._approve(ctx, "re-test", "")
+    assert by == "humain" and len(seen) == 2
+
+
+def test_mission_reelle_force_la_validation(api, monkeypatch):
+    captured = {}
+    import inova.orchestrator as orch
+    monkeypatch.setattr(orch, "run_with", lambda *a, **k: captured.update(k) or (_ for _ in ()).throw(RuntimeError("stop")))
+    api.mission._run({"source": "tools", "interactive": False})
+    assert captured["auto_approve"] is False and captured["approver"] is not None

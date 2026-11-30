@@ -42,6 +42,12 @@ gateway:                      # passerelle Presidio
     fr: ["fr_core_news_md", "fr_core_news_sm"]
     en: ["en_core_web_sm"]
 
+security:                     # protection de la base locale (coffre, missions, journal)
+  key_store: "auto"           # auto : coffre du système (keyring) s'il existe, sinon fichier .key
+                              # keyring : exiger le coffre du système · file : fichier .key
+                              # (priorité aux variables INOVA_VAULT_KEY puis INOVA_PASSPHRASE)
+  encrypt_missions: true      # mission.json et summary.json chiffrés (.json.enc)
+
 tools:
   dry_run: true               # true : affiche les commandes sans les exécuter
   timeout_s: 900
@@ -50,3 +56,15 @@ tools:
 guardrails:
   require_approval_for: ["exploitation"]   # validation humaine obligatoire
   max_findings_to_verify: 5
+
+# Comparaison de modèles (commande compare-models) : même tâche, mêmes données FICTIVES, masquées.
+# Open source : ollama pull <modèle> avant. API gratuite Gemini : clé GEMINI_API_KEY dans .env
+# (aistudio.google.com). Le niveau gratuit de Gemini peut servir à Google : jamais de données réelles.
+compare_models:
+  - "ollama/qwen2.5:7b"
+  - "ollama/llama3.1:8b"
+  - "ollama/mistral:7b"
+  - "ollama/gemma3:4b"
+  - "gemini/gemini-flash-latest"
+  - "gemini/gemini-flash-lite-latest"
+

@@ -420,7 +420,11 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
       <label class="f" for="s-terms">Termes sensibles du client (un par ligne)</label><textarea class="sm" id="s-terms"></textarea>
       <div class="hint">Noms d'applications, de bases, de projets internes… toujours masqués.</div>
       <label class="f" for="s-crit">Criticité des actifs (« hôte: basse | moyenne | haute »)</label><textarea class="sm" id="s-crit"></textarea>
-      <div class="hint">Sert à la priorisation (impact métier).</div>
+      <div class="hint">Sert à la priorisation SSVC (Mission prevalence : basse = minimal, moyenne = support, haute = essential).</div>
+      <label class="f" for="s-wb">Impact d'une compromission sur les personnes (SSVC, Public well-being)</label>
+      <select id="s-wb"><option value="minimal">Minimal : conséquences uniquement numériques</option>
+        <option value="material">Matériel : préjudice financier ou physique pour des personnes</option>
+        <option value="irreversible">Irréversible : atteinte grave et durable (santé, vies, société)</option></select>
     </fieldset>
   </div>
   <div class="row" style="margin-top:18px">
@@ -496,7 +500,8 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
         <select id="x-class"><option value="">Selon le périmètre</option><option value="interne">Interne</option><option value="confidentiel">Confidentiel</option><option value="secret">Secret</option></select></div>
       <div><label class="f" for="x-type" style="margin-top:0">Type de pentest</label>
         <select id="x-type"><option value="">Selon le périmètre</option><option value="web_boite_grise">Web — boîte grise</option><option value="web_boite_noire">Web — boîte noire</option><option value="api">API</option><option value="multi_applications">Plusieurs applications</option></select></div>
-      <div><label class="check" style="margin-bottom:10px"><input type="checkbox" id="x-human" checked> Validation humaine</label></div>
+      <div><label class="check" style="margin-bottom:10px"><input type="checkbox" id="x-human" checked> Validation humaine</label>
+        <div class="hint" id="x-human-hint">Désactivable en démo uniquement.</div></div>
       <div><button class="btn red" id="x-go" style="width:100%">Lancer la mission</button></div>
     </div>
     <p class="hint" id="x-note"></p>
@@ -634,6 +639,7 @@ function fillScope(sc) {
   $("#s-urls").value = (t.urls || []).join("\n"); $("#s-excl").value = (sc.excluded || []).join("\n");
   $("#s-terms").value = (sc.sensitive_terms || []).join("\n");
   $("#s-crit").value = Object.entries(sc.asset_criticality || {}).map(([h, c]) => `${h}: ${c}`).join("\n");
+  $("#s-wb").value = sc.public_well_being || "minimal";
 }
 function readScope() {
   const crit = {};
@@ -645,8 +651,17 @@ function readScope() {
               exploitation_chaining: $("#s-chain").checked, data_classification: $("#s-class").value, sector: $("#s-sector").value},
     targets: {domains: lines($("#s-domains").value), ip_ranges: lines($("#s-ranges").value), urls: lines($("#s-urls").value)},
     excluded: lines($("#s-excl").value), asset_criticality: crit, sensitive_terms: lines($("#s-terms").value),
+    public_well_being: $("#s-wb").value,
   };
 }
+function syncHuman() {
+  const real = $("#x-source").value === "tools";
+  if (real) $("#x-human").checked = true;
+  $("#x-human").disabled = real;
+  $("#x-human-hint").textContent = real ? "Obligatoire avec les outils réels : chaque action active attend ton accord."
+                                        : "Désactivable en démo uniquement (données fictives, rien n'est lancé).";
+}
+$("#x-source").addEventListener("change", syncHuman); syncHuman();
 let EXAMPLE_SCOPE = null;
 async function loadScope() {
   const r = await api("/api/scope"); EXAMPLE_SCOPE = r.example; fillScope(r.scope);
@@ -850,7 +865,7 @@ async function followMission() {          // suit la mission en cours (lancée i
 }
 $("#x-go").addEventListener("click", async () => {
   $("#x-out").innerHTML = ""; renderSteps(0, "running");
-  const params = {source: $("#x-source").value, interactive: $("#x-human").checked};
+  const params = {source: $("#x-source").value, interactive: $("#x-human").checked || $("#x-source").value === "tools"};
   if ($("#x-class").value) params.data_classification = $("#x-class").value;
   if ($("#x-type").value) params.type = $("#x-type").value;
   try { await api("/api/mission/start", params); followMission(); }

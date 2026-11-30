@@ -14,38 +14,34 @@ import os
 import re
 from pathlib import Path
 
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
+
+from ..core.crypto import KeyStoreError, get_key
 
 TOKEN_RE = re.compile(r"\[([A-Z_]+_\d+)\]")
 
 
 class Vault:
-    def __init__(self, vault_dir: str | Path, engagement_id: str):
+    def __init__(self, vault_dir: str | Path, engagement_id: str, key_store: str = "auto"):
         self.dir = Path(vault_dir)
         self.dir.mkdir(parents=True, exist_ok=True)
         os.chmod(self.dir, 0o700)
         self.path = self.dir / f"{engagement_id}.vault"
-        self._fernet = Fernet(self._load_key())
+        key, self.key_source = get_key(self.dir, key_store)   # jamais journalisée
+        self._fernet = Fernet(key)
         self._forward: dict[str, str] = {}   # valeur réelle -> jeton
         self._reverse: dict[str, str] = {}   # jeton -> valeur réelle
         self._counters: dict[str, int] = {}
         self._load()
 
-    # ---------- clé de chiffrement ----------
-    def _load_key(self) -> bytes:
-        env = os.environ.get("INOVA_VAULT_KEY")
-        if env:
-            return env.encode()
-        key_file = self.dir / ".key"
-        if not key_file.exists():
-            key_file.write_bytes(Fernet.generate_key())
-            os.chmod(key_file, 0o600)
-        return key_file.read_bytes()
-
     # ---------- persistance chiffrée ----------
     def _load(self) -> None:
         if self.path.exists():
-            data = json.loads(self._fernet.decrypt(self.path.read_bytes()))
+            try:
+                data = json.loads(self._fernet.decrypt(self.path.read_bytes()))
+            except InvalidToken as exc:
+                raise KeyStoreError(f"Coffre {self.path.name} illisible : clé différente ou fichier modifié. "
+                                    "Changer engagement.id pour une nouvelle mission, ou restaurer la clé.") from exc
             self._forward = data["forward"]
             self._counters = data["counters"]
             self._reverse = {t: v for v, t in self._forward.items()}

@@ -59,8 +59,12 @@ class Finding:
     template_id: Optional[str] = None     # identifiant du test (ex. template nuclei)
     evidence: str = ""
     internet_facing: bool = True
+    tags: list[str] = field(default_factory=list)   # étiquettes du test (rce, sqli, xss…)
+    cvss_vector: str = ""                 # ex. CVSS:3.1/AV:N/AC:L/PR:N/UI:N/…
     # Remplis en phase 4
-    decision: str = ""                    # ACT | ATTEND | TRACK* | TRACK (logique SSVC)
+    in_kev: bool = False                  # catalogue CISA des failles exploitées (KEV)
+    ssvc: dict = field(default_factory=dict)   # points de décision SSVC CISA et justification
+    decision: str = ""                    # ACT | ATTEND | TRACK* | TRACK (arbre SSVC de la CISA)
     priority_rank: int = 0
     # Remplis en phase 5
     verified: Optional[bool] = None

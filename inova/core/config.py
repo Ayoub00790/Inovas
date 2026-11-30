@@ -104,4 +104,6 @@ def validate_scope(scope: dict) -> list[str]:
     for host, level in (scope.get("asset_criticality") or {}).items():
         if level not in CRITICALITIES:
             errors.append(f"Criticité « {level} » invalide pour {host} (basse, moyenne ou haute).")
+    if scope.get("public_well_being", "minimal") not in ("minimal", "material", "irreversible"):
+        errors.append("Impact sur les personnes : minimal, material ou irreversible.")
     return errors

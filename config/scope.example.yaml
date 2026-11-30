@@ -26,9 +26,15 @@ targets:
 excluded:
   - "10.10.0.1"               # passerelle réseau du client : interdit
 
-asset_criticality:            # pour la priorisation (impact métier)
+# Priorisation SSVC (arbre de la CISA) : criticité = Mission prevalence
+#   basse -> minimal · moyenne -> support · haute -> essential
+asset_criticality:
   "demo.inova-lab.local": "haute"
   "10.10.0.20": "moyenne"
+
+# Impact d'une compromission sur les personnes (SSVC « Public well-being ») :
+#   minimal (numérique seulement) | material (préjudice financier ou physique) | irreversible
+public_well_being: "material"   # assureur : une fuite des contrats peut causer un préjudice financier
 
 # Termes propres au client à TOUJOURS masquer (deny-list)
 sensitive_terms:

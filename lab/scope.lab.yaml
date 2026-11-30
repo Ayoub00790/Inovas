@@ -26,5 +26,6 @@ targets:
 excluded: []
 asset_criticality:
   127.0.0.1: haute
+public_well_being: minimal
 sensitive_terms:
 - juice-sh.op

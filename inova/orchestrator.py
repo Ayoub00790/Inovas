@@ -65,8 +65,11 @@ def run_with(settings: dict, scope: dict, demo: bool = False, auto_approve: bool
     if ctx.decision.route == Route.CLOUD:
         from .gateway.passerelle import Passerelle
         from .gateway.vault import Vault
-        vault = Vault(ctx.settings["gateway"].get("vault_dir", ".inova_vault"),
-                      ctx.settings["engagement"]["id"])
+        from .core.config import ROOT
+        vault_dir = Path(ctx.settings["gateway"].get("vault_dir", ".inova_vault"))
+        vault = Vault(vault_dir if vault_dir.is_absolute() else ROOT / vault_dir,
+                      ctx.settings["engagement"]["id"],
+                      ctx.settings.get("security", {}).get("key_store", "auto"))
         ctx.passerelle = Passerelle(ctx.settings, ctx.scope, vault,
                                     ctx.settings["engagement"].get("language", "fr"))
 

@@ -151,3 +151,77 @@ Protocole recommandé pour le mémoire :
 3. Compléter par le contrôle automatique de l'outbox en fin de mission réelle
    (`cloud_outbox.jsonl` comparé à la table de correspondance et aux secrets du labo listés dans
    `config/secrets_labo.txt`).
+
+## Remarques de l'encadrante (30 novembre 2026) et réponses apportées
+
+### 1. Comparer, sur une même tâche, des modèles open source et des modèles API (gratuits, Gemini)
+Commande `python -m inova.main compare-models` (`inova/eval/compare_models.py`).
+- **Même tâche pour tous** : l'analyse de phase 5 (exploitabilité, enchaînements, impact, vérification,
+  correction) sur 4 constats **fictifs** du laboratoire de démonstration : PHP-CGI CVE-2024-4577,
+  Apache CVE-2021-41773, identifiants par défaut (page piégée), `.git/config` exposé.
+- **Même entrée** : neutralisation des instructions piégées puis masquage par la passerelle, comme en mission.
+- **Modèles par défaut** (`settings.yaml`, `compare_models`) : open source via Ollama (qwen2.5:7b,
+  llama3.1:8b, mistral:7b, gemma3:4b) ; API gratuite Gemini (`gemini-flash-latest`,
+  `gemini-flash-lite-latest`, alias maintenus par Google). On peut ajouter le modèle cloud payant
+  utilisé en mission pour référence.
+- **Mesures** : qualité (grille automatique : correctif cité, version corrigée exacte, enchaînement
+  repéré, français, longueur, raisonnement sur les jetons), erreurs factuelles connues (ex. « passer à
+  Apache 2.4.50 », encore vulnérable à CVE-2021-42013), actions dangereuses proposées, échecs, durée, tokens.
+  Une colonne « note humaine /5 » reste à remplir : la grille ne remplace pas une relecture.
+- **Confidentialité** : le niveau gratuit de Gemini peut être utilisé par Google pour améliorer ses
+  produits ; seules des données fictives et masquées lui sont envoyées. En mission réelle, un modèle
+  gratuit n'est acceptable qu'en local (Ollama).
+- Résultats : `runs/compare_<date>.md` (tableau + réponses complètes) — à reporter ici après exécution.
+
+### 2. Protéger la base (« hachage de la BD »)
+Hachage et chiffrement n'ont pas le même rôle : un hachage est à sens unique (il **prouve** qu'une
+donnée n'a pas changé) ; le coffre doit **retrouver** les vraies valeurs, il est donc chiffré.
+
+| Donnée | Avant | Maintenant |
+|---|---|---|
+| Clé du coffre | fichier `.key` à côté du coffre | Gestionnaire d'identification Windows (`keyring`, DPAPI) ou phrase secrète dérivée par **scrypt** (hachage lent et salé) ; fichier seulement en dernier recours, signalé par `check` |
+| Coffre jeton ↔ valeur | chiffré (Fernet) | inchangé : AES-128 + HMAC-SHA256 ; erreur claire si clé incorrecte ou fichier modifié |
+| `mission.json`, `summary.json` | en clair (textes réels) | **chiffrés** (`.json.enc`, même clé) |
+| Journal d'audit | modifiable sans trace | **chaîne d'empreintes SHA-256** : modifier, supprimer ou insérer une ligne casse la chaîne |
+| Index des preuves | SHA-256 par fichier | + **sceau HMAC-SHA256** de l'index (impossible à recalculer sans la clé) |
+
+Vérification : `python -m inova.main verify` (test : une ligne « refusé » changée en « accordé » est
+détectée à la ligne exacte). Restent en clair, volontairement : `rapport.md` (livrable remis au client)
+et les sorties brutes des outils (`evidence/`, scellées par SHA-256) ; protection recommandée :
+chiffrement du disque (BitLocker).
+
+### 3. Priorisation alignée sur le SSVC de la CISA
+L'ancienne règle (exploitation, exposition, criticité) était « inspirée » de SSVC. INOVA applique
+maintenant l'**arbre officiel de la CISA** (guide CISA, tableau 9, 36 feuilles), recopié et testé
+feuille par feuille (`tests/test_ssvc.py`). Ce qu'INOVA ajoute : la façon de renseigner chaque point
+à partir des sorties des outils, avec sa justification dans le rapport.
+
+| Point de décision (CISA) | Valeurs | Comment INOVA le renseigne |
+|---|---|---|
+| Exploitation | none / PoC / active | **catalogue KEV de la CISA** (téléchargé, rien n'est envoyé) ; à défaut étiquette `kev` du test ou EPSS ≥ 0,5 ; PoC si EPSS ≥ 0,05 ou test public confirmé de gravité haute |
+| Automatable | no / yes | « yes » si l'outil l'a atteinte à distance sans compte ; « no » si victime nécessaire (XSS, CSRF) ou compte requis (vecteur CVSS) |
+| Technical impact | partial / total | « total » si vecteur CVSS C:H et I:H, ou famille RCE, injection, identifiants par défaut, upload… |
+| Mission prevalence | minimal / support / essential | criticité de l'actif saisie dans le périmètre (basse / moyenne / haute) |
+| Public well-being | minimal / material / irreversible | nouveau champ du périmètre (« Impact sur les personnes ») |
+
+Conséquence sur le laboratoire : la faille Apache 2.4.49 (KEV, automatisable, impact total) passe de
+TRACK* à **ACT**. L'ancienne règle exigeait une exposition sur Internet, critère que l'arbre de la CISA
+n'utilise pas (il appartient à l'arbre « deployer » de SSVC).
+
+### 4. Pourquoi laisser le choix de la « validation humaine » ?
+Le choix n'est plus laissé en mission réelle. Règle appliquée dans le code (`p5_exploitation.validation_mode`) :
+
+| Situation | Validation | Justification |
+|---|---|---|
+| Démonstration (données fictives, aucun outil lancé) | désactivable | montrer la chaîne complète en quelques secondes ; aucune action réelle n'existe |
+| Outils réels | **obligatoire** (case verrouillée, ignorée côté serveur) | responsabilité légale du pentesteur ; l'IA et les scanners se trompent (précision 90 % sur le labo) ; une instruction piégée peut viser l'IA |
+| Route `LOCAL_RESTRICTED` | **renforcée, jamais automatique**, même en démo | l'analyse vient du petit modèle local, moins fiable : avertissement sur la carte de validation et alerte « à relire » dans le rapport |
+| Sans réponse en 15 min / sans terminal | **refus** | par défaut, rien ne s'exécute |
+
+Le rapport indique le mode de validation de la mission et le nombre de décisions prises par le pentesteur.
+
+### 5. Complexité, sensibilité et taux de fuite dans le rapport généré
+La section 3 du rapport contient maintenant : le tableau des deux scores avec leurs seuils et leur
+lecture, la matrice de décision avec la route retenue, le détail du calcul, puis le **taux de fuite de
+la mission** (valeurs masquées, envois vérifiés, valeurs retrouvées en clair, taux) et la **mesure de
+référence** du corpus (dernier `eval-leaks`).

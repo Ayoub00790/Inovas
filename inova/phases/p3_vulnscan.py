@@ -41,7 +41,11 @@ def parse_nuclei_jsonl(path: Path, start: int = 1) -> list[Finding]:
         extracted = "; ".join(r.get("extracted-results") or [])
         parts = [extracted] if extracted else [r.get("matcher-name", ""), _body_excerpt(r.get("response", ""))]
         evidence = " — ".join(p for p in parts if p) or info.get("description", "").strip()
+        tags = info.get("tags") or []
+        if isinstance(tags, str):
+            tags = [t.strip() for t in tags.split(",")]
         findings.append(Finding(
+            tags=[t.lower() for t in tags if t], cvss_vector=str(cls.get("cvss-metrics") or ""),
             id=f"F-{i:03d}", title=info.get("name", r.get("template-id", "?")),
             asset=asset, severity=info.get("severity", "info"),
             cve=cves[0] if cves else None,

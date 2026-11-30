@@ -4,6 +4,7 @@ presidio-anonymizer>=2.2
 spacy>=3.7
 pyyaml>=6.0
 cryptography>=42.0
+keyring>=24.0                # clé du coffre dans le Gestionnaire d'identification Windows
 requests>=2.31
 pytest>=8.0
 

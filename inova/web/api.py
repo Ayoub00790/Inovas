@@ -63,10 +63,11 @@ class MissionManager:
         from ..orchestrator import run_with
         try:
             settings, scope, demo = self.api.mission_inputs(params)
-            interactive = bool(params.get("interactive", True))
+            # Hors démo, la validation humaine est OBLIGATOIRE : la case de l'interface est ignorée.
+            interactive = bool(params.get("interactive", True)) or not demo
             ctx = run_with(settings, scope, demo=demo, auto_approve=not interactive,
-                           approver=self._approve if interactive else None, on_phase=self._on_phase)
-            self.result = load_mission(ctx.run_dir)
+                           approver=self._approve, on_phase=self._on_phase)
+            self.result = load_mission(ctx.run_dir, self.api.key)
             self.status = "done"
         except Exception as exc:
             traceback.print_exc()
@@ -217,6 +218,13 @@ class InovaAPI:
     # ------------------------------------------------------------------
     # 3) Mission
     # ------------------------------------------------------------------
+    @property
+    def key(self) -> bytes:
+        """Clé de la base locale (missions chiffrées), même emplacement que pour les missions."""
+        from ..core.crypto import get_key
+        vault_dir = self.root / self.settings["gateway"].get("vault_dir", ".inova_vault")
+        return get_key(vault_dir, self.settings.get("security", {}).get("key_store", "auto"))[0]
+
     def mission_inputs(self, p: dict) -> tuple[dict, dict, bool]:
         scope = copy.deepcopy(self.scope)
         pentest = scope.setdefault("pentest", {})
@@ -236,7 +244,7 @@ class InovaAPI:
         from ..orchestrator import run_with
         settings, scope, demo = self.mission_inputs(p)
         ctx = run_with(settings, scope, demo=demo, auto_approve=True)
-        return load_mission(ctx.run_dir)
+        return load_mission(ctx.run_dir, self.key)
 
     def mission_start(self, p: dict) -> dict:
         return self.mission.start(p)
@@ -251,10 +259,10 @@ class InovaAPI:
     # 4) Historique
     # ------------------------------------------------------------------
     def history(self, _p=None) -> dict:
-        return {"missions": list_missions(self.runs_root)}
+        return {"missions": list_missions(self.runs_root, self.key)}
 
     def history_item(self, name: str) -> dict:
-        return load_mission(resolve_run(self.runs_root, name))
+        return load_mission(resolve_run(self.runs_root, name), self.key)
 
     # ------------------------------------------------------------------
     # 5) Évaluation (taux de fuite)

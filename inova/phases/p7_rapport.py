@@ -9,7 +9,9 @@ from __future__ import annotations
 import json
 import re
 
+from ..core.config import ROOT
 from ..core.context import Context
+from ..core.models import Route
 from ..eval.outbox_audit import audit_outbox
 from ..guardrails.injection import wrap_untrusted
 
@@ -47,6 +49,93 @@ def _strip_title(text: str, title: str) -> str:
     return "\n".join(lines).strip()
 
 
+SSVC_FR = {"none": "aucune", "poc": "preuve de concept", "active": "active",
+           "yes": "oui", "no": "non", "partial": "partiel", "total": "total",
+           "low": "faible", "medium": "moyen", "high": "élevé"}
+
+
+def _pct(num: int, den: int) -> str:
+    return f"{100 * num / den:.1f} %".replace(".", ",") if den else "—"
+
+
+def latest_leak_eval(settings: dict) -> dict | None:
+    """Dernière mesure du taux de fuite sur le corpus (commande eval-leaks), s'il y en a une."""
+    out = ROOT / settings.get("engagement", {}).get("output_dir", "runs")
+    files = sorted(out.glob("eval_*.json")) if out.exists() else []
+    for f in reversed(files):
+        try:
+            return json.loads(f.read_text(encoding="utf-8")) | {"file": f.name}
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def routing_section(d, thresholds: dict) -> list[str]:
+    """Section 3 : les deux scores de l'aiguilleur, leurs seuils et la matrice de décision."""
+    c_thr, s_thr = thresholds["complexity"], thresholds["sensitivity"]
+    heavy, sensitive = d.complexity >= c_thr, d.sensitivity >= s_thr
+    mark = lambda route: f"**{route}** ◀" if d.route.value == route else route   # noqa: E731
+    return [
+        "| Critère | Score | Seuil | Lecture |", "|---|---|---|---|",
+        f"| Complexité (le modèle local suffit-il ?) | {d.complexity:.2f} | {c_thr:.2f} | "
+        f"{'au-dessus : pentest lourd, un grand modèle est utile' if heavy else 'en dessous : pentest simple, le modèle local suffit'} |",
+        f"| Sensibilité (les données peuvent-elles sortir masquées ?) | {d.sensitivity:.2f} | {s_thr:.2f} | "
+        f"{'au-dessus : rien ne doit sortir' if sensitive else 'en dessous : sortie autorisée après masquage'} |",
+        "", "Matrice de décision :", "",
+        "| | Sensibilité < seuil | Sensibilité ≥ seuil |", "|---|---|---|",
+        f"| Complexité < seuil | {mark('LOCAL') if not sensitive else 'LOCAL'} | {mark('LOCAL') if sensitive else 'LOCAL'} |",
+        f"| Complexité ≥ seuil | {mark('CLOUD')} (via la passerelle) | {mark('LOCAL_RESTRICTED')} |",
+        "", f"Route retenue : **{d.route.value}**. Détail du calcul :",
+        *[f"- {r}" for r in d.reasons],
+    ]
+
+
+def leak_section(route: Route, oc: dict, vault_values: int, masked: int, ref: dict | None) -> list[str]:
+    """Taux de fuite de la mission (contrôle de l'outbox) et rappel de la mesure de référence."""
+    n_leaks = len(oc.get("leaks", []))
+    L = ["| Indicateur | Valeur |", "|---|---|"]
+    if route != Route.CLOUD or not oc.get("entries"):
+        L += [f"| Envois au cloud | 0 (route {route.value}) |",
+              "| **Taux de fuite de la mission** | **0 % par construction : aucun texte n'a quitté la machine** |"]
+    else:
+        L += [f"| Valeurs sensibles distinctes masquées | {vault_values} |",
+              f"| Occurrences masquées | {masked} |",
+              f"| Envois au cloud vérifiés | {oc['entries']} |",
+              f"| Valeurs connues recherchées dans les envois | {oc['checked_values']} |",
+              f"| Valeurs retrouvées en clair | {n_leaks} |",
+              f"| **Taux de fuite de la mission** | **{_pct(n_leaks, oc['checked_values'])}** "
+              f"({n_leaks} / {oc['checked_values']}) |"]
+    if ref:
+        by = ref.get("by_difficulty", {})
+        std, hard = by.get("standard", {}), by.get("difficile", {})
+        fmt = lambda a: "—" if not a or a.get("effective_rate") is None else (   # noqa: E731
+            f"{a['effective_rate']:.1f} %".replace(".", ",") + f" ({a.get('effective_leaks', 0)}/{a.get('secrets', 0)})")
+        L += ["", f"Mesure de référence de la passerelle (corpus `{ref.get('corpus', '')}`, "
+                  f"{ref.get('date', '')[:10]}, commande `eval-leaks`) : fuite effective "
+                  f"**{fmt(std)}** sur les cas standard, {fmt(hard)} sur les cas difficiles."]
+    else:
+        L += ["", "Mesure de référence : lancer `python -m inova.main eval-leaks` pour l'ajouter au rapport."]
+    L += ["", "Le taux de la mission compare ce qui est réellement parti (`cloud_outbox.jsonl`) "
+              "à toutes les valeurs sensibles connues : valeurs masquées, domaines, termes du client, "
+              "IP du périmètre et secrets du laboratoire."]
+    return L
+
+
+def ssvc_section(findings) -> list[str]:
+    rows = [f for f in findings if f.ssvc and not f.duplicate_of]
+    if not rows:
+        return []
+    L = ["", "Priorisation SSVC (arbre de la CISA) : les quatre points de décision de chaque constat.", "",
+         "| ID | Exploitation | Automatisable | Impact technique | Mission et bien-être | Décision |",
+         "|---|---|---|---|---|---|"]
+    for f in rows:
+        s = f.ssvc
+        L.append(f"| {f.id} | {SSVC_FR[s['exploitation']]}{' (KEV)' if f.in_kev else ''} | "
+                 f"{SSVC_FR[s['automatable']]} | {SSVC_FR[s['technical_impact']]} | "
+                 f"{SSVC_FR[s['mission_well_being']]} | {s['decision']} |")
+    return L
+
+
 def _fmt_cost(v, calls: int = 1) -> str:
     if not calls:
         return "0 $ (aucun appel)"
@@ -75,6 +164,9 @@ def run(ctx: Context) -> None:
     ctx.outbox_check = audit_outbox(ctx.run_dir, ctx.scope, vault_values)
 
     d, a = ctx.decision, ctx.scope.get("authorization", {})
+    r = ctx.settings.get("router", {})
+    thresholds = {"complexity": float(r.get("complexity_threshold", 0.55)),
+                  "sensitivity": float(r.get("sensitivity_threshold", 0.70))}
     ev = _audit_events(ctx)
     count = lambda kind: sum(e["event"] == kind for e in ev)   # noqa: E731
     cloud_calls = sum(e["event"] == "reasoning" and e.get("path") == "CLOUD" for e in ev)
@@ -101,19 +193,26 @@ def run(ctx: Context) -> None:
          "deuxième source ou re-test reproduit ; « douteuse » = contradiction relevée.",
          *([""] + [f"- **{f.id}** : " + " ; ".join(f.confidence_notes)
                    for f in ctx.findings if f.confidence_notes] if any(f.confidence_notes for f in ctx.findings) else []),
+         *ssvc_section(ctx.findings),
          "", "## 3. Aiguillage et confidentialité",
-         f"- Route : **{d.route.value}** (complexité {d.complexity}, sensibilité {d.sensitivity})",
-         *[f"  - {r}" for r in d.reasons],
-         f"- Raisonnements locaux : {local_calls} · via cloud (masqués) : {cloud_calls} · "
+         "### Complexité et sensibilité",
+         *routing_section(d, thresholds),
+         "", "### Taux de fuite",
+         *leak_section(d.route, oc, len(vault_values), masked, latest_leak_eval(ctx.settings)),
+         "", f"Raisonnements locaux : {local_calls} · via le cloud (masqués) : {cloud_calls} · "
          f"replis locaux (fail-closed) : {count('fail_closed')} · cloud indisponible (repli local) : "
-         f"{count('cloud_indisponible')} · entités masquées : {masked}",
-         f"- Contrôle de l'outbox : **{'aucune valeur sensible sortie' if oc['ok'] else str(len(oc['leaks'])) + ' fuite(s) détectée(s)'}** "
-         f"({oc['entries']} envoi(s) vérifié(s) contre {oc['checked_values']} valeur(s) connue(s))",
+         f"{count('cloud_indisponible')}. Contrôle de l'outbox : "
+         f"**{'aucune valeur sensible sortie' if oc['ok'] else str(len(oc['leaks'])) + ' fuite(s) détectée(s)'}**.",
          "", "## 4. Sécurité de la mission",
          f"- Instructions piégées venues de la cible, neutralisées : {injections}",
          f"- Actions proposées par l'IA et signalées (jamais exécutées) : {count('action_signalee')}",
-         f"- Validations humaines : {sum(e['event'] == 'approval' and e.get('approved') for e in ev)} accordée(s), "
-         f"{sum(e['event'] == 'approval' and not e.get('approved') for e in ev)} refusée(s)",
+         f"- Mode de validation des actions : **{next((e['mode'] for e in ev if e['event'] == 'validation_mode'), 'humaine')}**"
+         " (automatique uniquement en démonstration ; humaine obligatoire sur de vraies cibles ; "
+         "renforcée et jamais automatique en route LOCAL_RESTRICTED)",
+         f"- Validations : {sum(e['event'] == 'approval' and e.get('approved') for e in ev)} accordée(s), "
+         f"{sum(e['event'] == 'approval' and not e.get('approved') for e in ev)} refusée(s)"
+         + (f", dont {sum(e['event'] == 'approval' and e.get('by') == 'humain' for e in ev)} par le pentesteur"
+            if any(e['event'] == 'approval' for e in ev) else ""),
          f"- Plafonds de mission atteints : {count('budget_atteint')}",
          *[f"- ⚠ Cible injoignable au moment du scan : {e['url']} (aucun test lancé)"
            for e in ev if e["event"] == "cible_injoignable"],

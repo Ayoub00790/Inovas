@@ -86,12 +86,14 @@ def load_expected(path: Path | str = DEFAULT_EXPECTED) -> dict:
     return yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
 
 
-def evaluate_run(runs_root: Path, run: str | None = None, expected: Path | str = DEFAULT_EXPECTED) -> dict:
-    runs = sorted(p for p in runs_root.glob("*/mission.json"))
+def evaluate_run(runs_root: Path, run: str | None = None, expected: Path | str = DEFAULT_EXPECTED,
+                 key: bytes | None = None) -> dict:
+    runs = sorted({*runs_root.glob("*/mission.json"), *runs_root.glob("*/mission.json.enc")},
+                  key=lambda p: p.parent.name)
     if not runs:
         raise FileNotFoundError("aucune mission enregistrée")
     run_dir = resolve_run(runs_root, run) if run else runs[-1].parent
-    mission = load_mission(run_dir)
+    mission = load_mission(run_dir, key)
     res = measure(mission.get("findings", []), load_expected(expected))
     res["mission"] = run_dir.name
     (run_dir / "detection.json").write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
