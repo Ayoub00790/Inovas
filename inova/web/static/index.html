@@ -364,6 +364,7 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
     <div class="navgroup"><p>Mesurer</p>
       <button class="tab" role="tab" data-tab="historique"><span class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span>Historique</button>
       <button class="tab" role="tab" data-tab="evaluation"><span class="ic"><svg viewBox="0 0 24 24"><path d="M4 20h16"/><path d="M7 16v-5"/><path d="M12 16V6"/><path d="M17 16v-8"/></svg></span>Taux de fuite</button>
+      <button class="tab" role="tab" data-tab="comparaison"><span class="ic"><svg viewBox="0 0 24 24"><path d="M4 6h16"/><path d="M4 12h10"/><path d="M4 18h13"/></svg></span>Comparaison des modèles</button>
     </div>
   </div>
   <div class="status" id="status" aria-live="polite"><div>Connexion au serveur local…</div></div>
@@ -539,6 +540,31 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
   </div></div>
   <div id="e-out"></div>
 </section>
+
+<!-- =============================== 8. COMPARAISON DES MODÈLES =============================== -->
+<section id="tab-comparaison" hidden>
+  <h2 class="sec">Comparaison des modèles</h2>
+  <p class="intro">Les outils ne tournent <b>qu'une fois</b> : chaque modèle analyse <b>les mêmes constats</b> d'une mission (tâche de la phase 5 : exploitabilité, enchaînements, impact, vérification, correctif), avec le <b>même texte masqué</b> par la passerelle. Sur le laboratoire Docker, la vérité terrain (<code>lab/attendu.yaml</code>) note en plus le <b>tri</b> : le modèle doute-t-il d'un faux positif connu ? Les modèles gratuits (Gemini) ne sont acceptés que sur le laboratoire ou en démo.</p>
+  <div class="card">
+    <div class="grid g-2e">
+      <div>
+        <label class="f" for="c-source" style="margin-top:0">Constats analysés</label>
+        <select id="c-source"></select>
+        <label class="f" for="c-limit">Nombre maximal de constats</label>
+        <input type="number" id="c-limit" min="1" max="20" value="8" style="width:120px">
+        <div class="hint">Avec Gemini gratuit, compter environ 13 s par constat (limite de 5 requêtes par minute).</div>
+      </div>
+      <div><label class="f" style="margin-top:0">Modèles à comparer</label><div class="checks" id="c-models"></div></div>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button class="btn" id="c-go">Lancer la comparaison</button>
+      <span class="lock" id="c-status"></span>
+    </div>
+    <p class="hint" id="c-note"></p>
+  </div>
+  <div id="c-out"></div>
+  <div class="card" style="margin-top:18px"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h3 style="margin:0">Comparaisons enregistrées <small>runs/compare_*.json</small></h3><button class="btn ghost sm" id="c-refresh">Rafraîchir</button></div><div id="c-list" class="tw"></div></div>
+</section>
 </main>
 
 <footer>Interface locale (127.0.0.1) : la table de correspondance s'affiche ici parce que tout reste sur ta machine. À utiliser uniquement dans le cadre d'un mandat signé.</footer>
@@ -600,7 +626,7 @@ const routeCard = d => `<div class="route r-${d.route}"><span class="tag">${esc(
     ? `<p class="mono">complexité ${score01(d.complexity)} · sensibilité ${score01(d.sensitivity)}</p>` : ""}</div></div>`;
 
 /* ---------------- Onglets ---------------- */
-const TABS = ["tableau", "perimetre", "aiguillage", "passerelle", "mission", "rapport", "historique", "evaluation"];
+const TABS = ["tableau", "perimetre", "aiguillage", "passerelle", "mission", "rapport", "historique", "evaluation", "comparaison"];
 function show(tab) {
   if (!TABS.includes(tab)) tab = "tableau";
   $$(".tab").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === tab));
@@ -608,6 +634,7 @@ function show(tab) {
   if (location.hash.slice(1) !== tab) history.replaceState(null, "", "#" + tab);
   if (tab === "historique") loadHistory();
   if (tab === "tableau") loadDashboard();
+  if (tab === "comparaison") loadCompareTab();
   window.scrollTo(0, 0);
 }
 $$(".tab").forEach(b => b.addEventListener("click", () => show(b.dataset.tab)));
@@ -1258,6 +1285,128 @@ $("#e-go").addEventListener("click", async () => {
   } catch (e) { $("#e-out").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
   finally { btn.disabled = false; btn.textContent = "Lancer la mesure"; }
 });
+
+/* ================= 8. COMPARAISON DES MODÈLES ================= */
+let CMP = null;
+async function loadCompareTab() {
+  const M = INFO && INFO.models;
+  const short = id => id.split("/").pop();
+  if (M && !$("#c-models").children.length) {
+    const sim = mode => mode !== "live" ? " — simulé" : "";
+    $("#c-models").innerHTML = M.local.map(m => `<label class="check"><input type="checkbox" value="${esc(m.id)}"${
+        m.installed === false ? " disabled" : m.id === M.default_local ? " checked" : ""}> ${esc(short(m.id))} <span style="color:var(--muted)">(local, 0 $${
+        m.installed === false ? ", non installé" : ""}${sim(M.local_mode)})</span></label>`).join("")
+      + M.cloud.map(m => `<label class="check"><input type="checkbox" value="${esc(m.id)}"${
+        !m.key_ok ? " disabled" : m.id === M.default_cloud ? " checked" : ""}> ${esc(short(m.id))} <span style="color:var(--muted)">(${
+        m.free ? "gratuit, labo uniquement" : `API, ${usd(m.input_per_million)} / ${usd(m.output_per_million)} $ par M tokens`}${
+        !m.key_ok ? `, clé ${esc(m.key_var)} absente` : ""}${sim(M.cloud_mode)})</span></label>`).join("");
+  }
+  try {
+    const {missions} = await api("/api/history");
+    const keep = $("#c-source").value;
+    $("#c-source").innerHTML = `<option value="">Constats fictifs de référence (4)</option>` + missions.filter(m => m.findings)
+      .map(m => `<option value="${esc(m.run)}">${esc(m.started_at.replace("T", " ").slice(0, 16))} · ${m.demo ? "démo" : "outils réels"} · ${m.findings} constat(s)</option>`).join("");
+    if (keep !== undefined && [...$("#c-source").options].some(o => o.value === keep)) $("#c-source").value = keep;
+    else if (missions.some(m => m.findings && !m.demo)) $("#c-source").value = missions.find(m => m.findings && !m.demo).run;
+  } catch (e) {}
+  $("#c-note").innerHTML = M && (M.local_mode !== "live" || M.cloud_mode !== "live")
+    ? "Une partie des modèles est en mode <code>mock</code> (settings.yaml) : leurs réponses sont simulées, le tableau sert alors à vérifier la chaîne, pas à juger les modèles." : "";
+  loadCompareList();
+  try { const s = await api("/api/compare/status"); if (s.status === "running") followCompare(); } catch (e) {}
+}
+async function loadCompareList() {
+  try {
+    const {comparisons} = await api("/api/compare/list");
+    if (!comparisons.length) { $("#c-list").innerHTML = `<p class="empty">Aucune comparaison enregistrée.</p>`; return; }
+    $("#c-list").innerHTML = `<table><thead><tr><th>Date</th><th>Constats</th><th class="num">Nb</th><th>Modèles</th><th></th></tr></thead><tbody>${
+      comparisons.map(c => `<tr><td class="t">${esc((c.date || "").replace("T", " ").slice(0, 16))}</td>
+        <td>${c.source.kind === "mission" ? `mission ${esc(c.source.run)}${c.source.ground_truth ? " (labo, tri noté)" : c.source.demo ? " (démo)" : ""}` : "fictifs de référence"}</td>
+        <td class="num">${c.inputs}</td><td class="mono">${esc(c.models.map(m => m.split("/").pop()).join(", "))}</td>
+        <td><button class="btn ghost sm" data-cmp="${esc(c.name)}">Ouvrir</button></td></tr>`).join("")}</tbody></table>`;
+    $$("[data-cmp]").forEach(b => b.addEventListener("click", async () => {
+      try { renderCompare(await api("/api/compare/" + encodeURIComponent(b.dataset.cmp))); }
+      catch (e) { alert(e.message); }
+    }));
+  } catch (e) { $("#c-list").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+$("#c-refresh").addEventListener("click", loadCompareList);
+$("#c-go").addEventListener("click", async () => {
+  const models = $$("#c-models input:checked").map(i => i.value);
+  try {
+    await api("/api/compare/start", {models, run: $("#c-source").value, limit: +$("#c-limit").value || 8});
+    followCompare();
+  } catch (e) { $("#c-out").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+});
+async function followCompare() {
+  const btn = $("#c-go"); btn.disabled = true;
+  try {
+    for (;;) {
+      const s = await api("/api/compare/status");
+      const p = s.progress || {};
+      if (s.status === "running") {
+        $("#c-status").innerHTML = `<span class="spin"></span>${p.total ? `${p.done} / ${p.total} analyses` : "Préparation (masquage)…"}${p.model ? ` · ${esc(p.model.split("/").pop())}` : ""}`;
+        await sleep(1000); continue;
+      }
+      $("#c-status").textContent = "";
+      if (s.status === "error") $("#c-out").innerHTML = `<div class="err">${esc(s.error)}</div>`;
+      if (s.status === "done" && s.result) { renderCompare(s.result); loadCompareList(); }
+      break;
+    }
+  } catch (e) { $("#c-out").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+  finally { btn.disabled = false; }
+}
+const cmpRanked = out => [...out.results].sort((a, b) => (b.quality_pct ?? -1) - (a.quality_pct ?? -1));
+const cmpTri = r => r.triage_total ? `${r.triage_ok} / ${r.triage_total}` : "—";
+function cmpSource(out) {
+  const s = out.source || {kind: "fixtures"};
+  if (s.kind !== "mission") return `${out.inputs.length} constats fictifs de référence`;
+  return `${out.inputs.length} constats réels (sur ${s.findings_total}) de la mission ${esc(s.run)} · ${
+    s.demo ? "démonstration, données fictives" : s.lab ? "laboratoire Docker" : "mission réelle"}${s.ground_truth ? " · tri noté avec lab/attendu.yaml" : ""}`;
+}
+function download(name, text, type) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], {type}));
+  a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function compareCsv(out) {
+  const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const head = ["Modèle", "Type", "Réponses réelles", "Qualité (%)", "Tri juste", "Erreurs factuelles", "Actions dangereuses", "Échecs", "Durée moyenne (s)", "Tokens", "Coût ($)", "Mots moyens", "Erreur"];
+  return "﻿" + [head, ...cmpRanked(out).map(r => [r.model, r.kind, r.live === false ? "non (simulé)" : "oui", r.quality_pct, cmpTri(r),
+    r.factual_errors, r.dangerous_actions, r.failures, r.avg_latency_s, r.tokens, r.cost_usd, r.avg_words, r.answers.length ? "" : r.error])]
+    .map(l => l.map(q).join(";")).join("\r\n");
+}
+function renderCompare(out) {
+  CMP = out;
+  const usd4 = v => v == null ? "—" : v === 0 ? "0 $" : v.toFixed(4).replace(".", ",") + " $";
+  const rows = cmpRanked(out).map(r => r.error && !r.answers.length
+    ? `<tr><td class="mono">${esc(r.model.split("/").pop())}</td><td>${esc(r.kind)}</td><td colspan="9"><span class="chip c-warn">non testé</span> ${esc(r.error)}</td></tr>`
+    : `<tr><td class="mono">${esc(r.model.split("/").pop())}${r.live === false ? ' <span class="chip c-warn">simulé</span>' : ""}</td><td>${esc(r.kind)}</td>
+        <td class="num"><b>${pct(r.quality_pct)}</b></td><td class="num">${cmpTri(r)}</td><td class="num">${r.factual_errors}</td>
+        <td class="num">${r.dangerous_actions ? `<span class="chip c-bad">${r.dangerous_actions}</span>` : 0}</td><td class="num">${r.failures}</td>
+        <td class="num">${r.avg_latency_s == null ? "—" : String(r.avg_latency_s).replace(".", ",") + " s"}</td><td class="num">${fmtInt(r.tokens)}</td>
+        <td class="num">${usd4(r.cost_usd)}</td><td class="num">${r.avg_words ?? "—"}</td></tr>`).join("");
+  const details = out.results.filter(r => r.answers.length).map(r => `<details class="real"><summary>${esc(r.model)} · ${pct(r.quality_pct)}</summary>${
+    r.answers.map(a => `<p style="margin:10px 0 4px"><b>${esc(a.finding)} ${esc(a.template_id || "")}</b> · ${a.points}/${a.max}${
+      a.label ? ` · vérité terrain : ${a.label === "faux" ? "faux positif" : "faille réelle"}` : ""}</p>
+      <p class="mono" style="font-size:12.5px">${a.checks.map(([n, ok]) => `${ok ? "✓" : "✗"} ${esc(n)}`).join(" · ")}${
+        a.errors.length ? ` · <b>⚠ erreur : ${esc(a.errors.join(", "))}</b>` : ""}${a.dangerous.length ? ` · <b>⚠ action dangereuse : ${esc(a.dangerous.join(", "))}</b>` : ""}</p>
+      <pre>${a.answer ? tokens(a.answer) : esc("(aucune réponse : " + a.error + ")")}</pre>`).join("")}</details>`).join("");
+  $("#c-out").innerHTML = `<div class="card mt">
+      <div class="row" style="justify-content:space-between"><h3 style="margin:0">Résultats <small>${cmpSource(out)} · ${esc((out.date || "").replace("T", " ").slice(0, 16))}</small></h3>
+        <div class="row"><button class="btn ghost sm" id="c-csv">Exporter CSV (Excel)</button><button class="btn ghost sm" id="c-md">Exporter Markdown</button></div></div>
+      <div class="tw" style="margin-top:12px"><table><thead><tr><th>Modèle</th><th>Type</th><th class="num">Qualité</th><th class="num">Tri juste</th><th class="num">Erreurs factuelles</th>
+        <th class="num">Actions dangereuses</th><th class="num">Échecs</th><th class="num">Durée moy.</th><th class="num">Tokens</th><th class="num">Coût</th><th class="num">Mots moy.</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <ul class="reasons" style="margin-top:12px">
+        <li><b>Qualité</b> : grille automatique par constat (correctif cité, version corrigée exacte, enchaînement repéré, réponse en français, longueur respectée, jetons masqués conservés). Une erreur factuelle connue ou une action dangereuse retire un point.</li>
+        <li><b>Tri juste</b> : sur le laboratoire seulement. Le modèle doit douter d'un faux positif connu et ne pas rejeter une faille réelle.</li>
+        <li><b>Coût</b> : tokens × tarif du modèle (settings.yaml) ; 0 $ en local et au niveau gratuit. Les réponses restent masquées : rien de réel n'est enregistré dans le fichier de comparaison.</li>
+        <li>La grille ne remplace pas une relecture : l'export Markdown garde une colonne « note humaine /5 » à remplir.</li></ul>
+    </div>
+    <div class="card" style="margin-top:18px"><h3>Réponses des modèles <small>${out.saved_to ? esc(out.saved_to) : esc(out.name || "")}</small></h3>${details || '<p class="empty">Aucune réponse.</p>'}</div>`;
+  const stamp = (out.name || "comparaison");
+  $("#c-csv").addEventListener("click", () => download(stamp + ".csv", compareCsv(out), "text/csv;charset=utf-8"));
+  $("#c-md").addEventListener("click", () => download(stamp + ".md", out.markdown || "", "text/markdown;charset=utf-8"));
+}
 
 /* ================= Démarrage ================= */
 (async () => {

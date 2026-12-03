@@ -10,6 +10,7 @@
     python -m inova.main eval-detection       rappel et précision de la dernière mission (laboratoire)
     python -m inova.main verify               intégrité d'une mission (journal, preuves, chiffrement)
     python -m inova.main compare-models       même tâche sur plusieurs modèles (open source et API)
+    python -m inova.main compare-models --run last   … sur les constats réels de la dernière mission
 
 --scope est facultatif : config/scope.yaml s'il existe, sinon config/scope.example.yaml.
 """
@@ -67,8 +68,13 @@ def main() -> None:
     cm.add_argument("--models", default=None, help="liste séparée par des virgules (sinon settings.compare_models)")
     cm.add_argument("--no-mask", action="store_true", help="ne pas passer le contexte par la passerelle")
     cm.add_argument("--repeat", type=int, default=1, help="répétitions par modèle (stabilité)")
+    cm.add_argument("--run", default=None,
+                    help="constats RÉELS d'une mission enregistrée (nom du dossier, ou « last ») ; sinon constats fictifs")
+    cm.add_argument("--limit", type=int, default=8, help="nombre maximal de constats analysés (avec --run)")
 
     a = ap.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):      # console Windows (cp1252) : ✓ ⚠ ne font pas planter
+        sys.stdout.reconfigure(errors="replace")
     scope = getattr(a, "scope", None) or default_scope()
 
     if a.cmd == "web":
@@ -127,7 +133,17 @@ def main() -> None:
         from .eval.compare_models import print_report as show, run_comparison
         settings = load_yaml(a.settings)
         models = [m.strip() for m in a.models.split(",")] if a.models else None
-        show(run_comparison(settings, load_yaml(scope), models, mask=not a.no_mask, repeat=a.repeat))
+        mission = None
+        if a.run:
+            from .core.crypto import get_key
+            from .core.results import list_missions, load_mission, resolve_run
+            runs_root = ROOT / settings["engagement"].get("output_dir", "runs")
+            key = get_key(ROOT / settings["gateway"].get("vault_dir", ".inova_vault"),
+                          settings.get("security", {}).get("key_store", "auto"))[0]
+            name = a.run if a.run != "last" else (list_missions(runs_root, key) or [{}])[0].get("run", "")
+            mission = load_mission(resolve_run(runs_root, name), key)
+        show(run_comparison(settings, load_yaml(scope), models, mask=not a.no_mask, repeat=a.repeat,
+                            mission=mission, limit=a.limit, live=None))   # modes de settings.yaml
 
 
 if __name__ == "__main__":

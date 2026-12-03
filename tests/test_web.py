@@ -156,3 +156,25 @@ def test_mission_reelle_force_la_validation(api, monkeypatch):
     monkeypatch.setattr(orch, "run_with", lambda *a, **k: captured.update(k) or (_ for _ in ()).throw(RuntimeError("stop")))
     api.mission._run({"source": "tools", "interactive": False})
     assert captured["auto_approve"] is False and captured["approver"] is not None
+
+
+def test_comparaison_depuis_l_interface(api):
+    run = api.run({"source": "demo"})["run"]                 # une mission de démo enregistrée
+    with pytest.raises(ValueError):
+        api.compare_start({"models": ["openai/gpt-4o"], "run": run})          # hors liste
+    with pytest.raises(ValueError):
+        api.compare_start({"models": ["ollama/qwen2.5:7b"], "run": "../etc"})  # chemin refusé
+    api.compare_start({"models": ["ollama/qwen2.5:7b", "gemini/gemini-flash-latest"], "run": run, "limit": 3})
+    for _ in range(300):
+        s = api.compare_status()
+        if s["status"] != "running":
+            break
+        time.sleep(0.1)
+    assert s["status"] == "done", s["error"]
+    out = s["result"]
+    assert out["source"]["run"] == run and len(out["inputs"]) == 3
+    assert all(r["answers"] for r in out["results"])          # démo : Gemini accepté (données fictives)
+    assert "| Modèle |" in out["markdown"]
+    listed = api.compare_list()["comparisons"]
+    assert listed[0]["name"] == out["name"]
+    assert api.compare_item(out["name"])["results"][0]["model"] == "ollama/qwen2.5:7b"

@@ -96,6 +96,57 @@ class MissionManager:
                 "result": self.result if self.status == "done" else None}
 
 
+class CompareJob:
+    """Comparaison de modèles en arrière-plan (plusieurs minutes avec de vrais modèles)."""
+
+    def __init__(self, api: "InovaAPI"):
+        self.api = api
+        self._lock = threading.Lock()
+        self.status, self.progress, self.result, self.error = "idle", {}, None, None
+
+    def _on_progress(self, done: int, total: int, model: str | None) -> None:
+        self.progress = {"done": done, "total": total, "model": model}
+
+    def _run(self, settings: dict, scope: dict, models: list[str], mission: dict | None, limit: int) -> None:
+        from ..eval.compare_models import run_comparison, to_markdown
+        try:
+            out = run_comparison(settings, scope, models, live=None, save=True, mission=mission,
+                                 limit=limit, on_progress=self._on_progress)
+            out["markdown"] = to_markdown(out)
+            self.result, self.status = out, "done"
+        except Exception as exc:
+            traceback.print_exc()
+            self.error, self.status = f"{type(exc).__name__} : {exc}", "error"
+
+    def start(self, p: dict) -> dict:
+        from ..llm.catalog import _catalog
+        local, cloud = _catalog(self.api.settings)
+        allowed = [*local, *cloud]
+        models = [m for m in dict.fromkeys(p.get("models") or []) if m]
+        if not models:
+            raise ValueError("choisis au moins un modèle")
+        bad = [m for m in models if m not in allowed]
+        if bad:                         # l'interface ne peut pas envoyer un nom de modèle arbitraire
+            raise ValueError(f"modèle non proposé : {', '.join(bad)}")
+        limit = max(1, min(int(p.get("limit") or 8), 20))
+        run = p.get("run") or ""
+        mission = load_mission(resolve_run(self.api.runs_root, run), self.api.key) if run else None
+        settings = copy.deepcopy(self.api.settings)
+        settings["engagement"]["output_dir"] = str(self.api.runs_root)
+        with self._lock:
+            if self.status == "running":
+                raise RuntimeError("une comparaison est déjà en cours")
+            self.status, self.result, self.error = "running", None, None
+            self.progress = {"done": 0, "total": 0, "model": None}
+            threading.Thread(target=self._run, args=(settings, copy.deepcopy(self.api.scope), models, mission, limit),
+                             daemon=True).start()
+        return {"ok": True}
+
+    def state(self) -> dict:
+        return {"status": self.status, "progress": self.progress, "error": self.error,
+                "result": self.result if self.status == "done" else None}
+
+
 class InovaAPI:
     def __init__(self, root: Path = ROOT):
         load_dotenv(root)
@@ -106,6 +157,7 @@ class InovaAPI:
         self._passerelle = None
         self._lock = threading.Lock()
         self.mission = MissionManager(self)
+        self.compare = CompareJob(self)
 
     def _load_scope(self):
         own = self.root / "config" / "scope.yaml"
@@ -290,3 +342,20 @@ class InovaAPI:
         import spacy
         return {"installed": [m for m in ("fr_core_news_md", "fr_core_news_sm", "fr_core_news_lg")
                               if spacy.util.is_package(m)]}
+
+    # ------------------------------------------------------------------
+    # 6) Comparaison de modèles (mêmes constats, plusieurs modèles)
+    # ------------------------------------------------------------------
+    def compare_start(self, p: dict) -> dict:
+        return self.compare.start(p)
+
+    def compare_status(self, _p=None) -> dict:
+        return self.compare.state()
+
+    def compare_list(self, _p=None) -> dict:
+        from ..eval.compare_models import list_comparisons
+        return {"comparisons": list_comparisons(self.runs_root)}
+
+    def compare_item(self, name: str) -> dict:
+        from ..eval.compare_models import load_comparison
+        return load_comparison(self.runs_root, name)

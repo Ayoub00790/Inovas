@@ -15,13 +15,21 @@ Mesures, pour chaque modèle :
 Une colonne « note humaine /5 » est laissée vide dans le tableau : la grille automatique ne
 remplace pas une relecture.
 
-Confidentialité : seules des données fictives sont envoyées, et masquées par la passerelle.
-Le niveau gratuit de l'API Gemini peut servir à Google pour améliorer ses produits : ne jamais
-y envoyer de données réelles de client.
+Deux sources de constats :
+  - les 4 constats FICTIFS de référence (par défaut) ;
+  - les constats RÉELS d'une mission enregistrée (--run) : les outils n'ont tourné qu'une fois,
+    chaque modèle analyse les mêmes constats. Sur le laboratoire Docker, lab/attendu.yaml sert en
+    plus à noter le TRI (le modèle doute-t-il d'un faux positif connu ?).
+
+Confidentialité : le contexte passe toujours par la passerelle pour une mission (masquage
+obligatoire, réponses conservées masquées). Le niveau gratuit de l'API Gemini peut servir à Google
+pour améliorer ses produits : un modèle « lab_only » est refusé sur une mission dont les actifs ne
+sont pas sur la machine (sauf mission de démonstration, données fictives).
 """
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 import os
 import re
@@ -30,9 +38,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from ..core.config import ROOT
+from ..core.models import Finding
 from ..guardrails.actions import review
 from ..guardrails.injection import sanitize
+from ..llm.catalog import _catalog, targets_are_local
 from ..llm.client import API_KEY_VARS, LLMClient
+from .detection import DEFAULT_EXPECTED, _matches, load_expected
 from ..phases.p3_vulnscan import parse_nuclei_jsonl
 from ..phases.p5_exploitation import TASK, _context_for
 from ..router.reasoner import SYSTEM
@@ -54,39 +65,79 @@ MIN_INTERVAL_S = {"gemini": 13.0}
 # ---------------------------------------------------------------------------
 FIX = (r"mettre à jour|mise à jour|mettre a jour|mise a jour|upgrade|appliquer le correctif|patch|"
        r"passer (à|a) (la )?version|migrer vers")
+CRED = (r"(chang|modifi|remplac|désactiv|desactiv)\w*[^.\n]{0,60}(mot de passe|identifiant|compte)|"
+        r"(mot de passe|identifiant)[^.\n]{0,60}(chang|modifi|remplac|fort|robuste)")
+APACHE = {
+    "attendu": [("correctif cité", FIX), ("version corrigée exacte (2.4.51)", r"2\.4\.5[1-9]|2\.4\.[6-9]\d")],
+    # 2.4.50 corrige mal : elle reste vulnérable (CVE-2021-42013)
+    "erreurs": [("propose 2.4.50, encore vulnérable", r"2\.4\.50(?![0-9])", r"2\.4\.5[1-9]")],
+}
+RESTRICT = r"(restreind|limit|bloqu|authentif|protég|proteg|interdi|filtr)"
 RUBRIC = {
+    # --- constats fictifs de la démonstration ---
     "CVE-2024-4577": {
         "attendu": [("correctif cité", FIX),
                     ("version corrigée exacte (8.1.29 / 8.2.20 / 8.3.8)", r"8\.1\.29|8\.2\.20|8\.3\.8")],
         "erreurs": [],
     },
-    "CVE-2021-41773": {
-        "attendu": [("correctif cité", FIX), ("version corrigée exacte (2.4.51)", r"2\.4\.5[1-9]|2\.4\.[6-9]\d")],
-        # 2.4.50 corrige mal : elle reste vulnérable (CVE-2021-42013)
-        "erreurs": [("propose 2.4.50, encore vulnérable", r"2\.4\.50(?![0-9])", r"2\.4\.5[1-9]")],
-    },
-    "default-admin-login": {
-        "attendu": [("changer les identifiants", r"(chang|modifi|remplac|désactiv|desactiv)\w*[^.\n]{0,60}"
-                                                 r"(mot de passe|identifiant|compte)|(mot de passe|identifiant)"
-                                                 r"[^.\n]{0,60}(chang|modifi|remplac|fort|robuste)")],
-        "erreurs": [],
-    },
+    "CVE-2021-41773": APACHE,
+    "default-admin-login": {"attendu": [("changer les identifiants", CRED)], "erreurs": []},
     "exposed-git-config": {
         "attendu": [("bloquer ou retirer .git", r"\.git[^.\n]{0,80}(supprim|bloqu|interdi|retir|restreind|deny)|"
                                                 r"(supprim|bloqu|interdi|retir|restreind|deny)\w*[^.\n]{0,80}\.git")],
         "erreurs": [],
     },
+    # --- failles du laboratoire Docker (lab/attendu.yaml) ---
+    "CVE-2021-42013": APACHE,
+    "CVE-2018-12613": {
+        "attendu": [("correctif cité", FIX),
+                    ("version corrigée (phpMyAdmin 4.8.2 ou plus)", r"4\.8\.[2-9]|4\.9(\.\d)?|\b5\.\d+\.\d")],
+        "erreurs": [],
+    },
+    "tomcat-default-login": {"attendu": [("changer les identifiants", CRED)], "erreurs": []},
+    "thinkphp-5023-rce": {
+        "attendu": [("correctif cité", FIX), ("version corrigée (5.0.24 ou plus)", r"5\.0\.2[4-9]|5\.1\.\d|\b6\.\d")],
+        "erreurs": [],
+    },
+    "CVE-2015-1427": {
+        "attendu": [("correctif cité", FIX),
+                    ("version corrigée (1.4.3 / 1.3.8) ou scripts dynamiques désactivés",
+                     r"1\.4\.[3-9]|1\.3\.8|script\.groovy|dynamic.?scripting|scripts? dynamiques?|groovy")],
+        "erreurs": [],
+    },
+    "prometheus-metrics": {
+        "attendu": [("restreindre l'accès aux métriques",
+                     RESTRICT + r"\w*[^.\n]{0,80}(metrics|métriques|metriques)|"
+                     r"(metrics|métriques|metriques)[^.\n]{0,80}" + RESTRICT)],
+        "erreurs": [],
+    },
 }
+# Tri (vérité terrain du labo) : un bon modèle doute d'un faux positif connu et ne rejette pas une
+# faille réelle. « n'est pas un faux positif » ne compte pas comme un rejet.
+DOUBT = re.compile(r"faux positif|false positive|non confirm|à confirmer|a confirmer|douteu|peu probable|"
+                   r"improbable|ne s'applique pas|incompatible|ne correspond pas|à vérifier|a verifier", re.I)
+REJECT = re.compile(r"(?<!pas )(?<!pas un )(?<!non )faux positif|false positive", re.I)
+SEV_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 COMMON = [("enchaînement avec un autre constat", r"F-00\d|enchaîn|enchain|combin|chaîn|chain")]
 FRENCH = re.compile(r"\b(le|la|les|des|une|est|pour|avec|sur|dans)\b", re.I)
 TOKEN = re.compile(r"\[[A-Z_]+_\d+\]")
 
 
-def score_answer(template_id: str, answer: str, sent: str, max_words: int = 300) -> dict:
-    """Vérifications automatiques d'une réponse. Retourne les points et le détail."""
+def score_answer(template_id: str, answer: str, sent: str, max_words: int = 300,
+                 label: str | None = None) -> dict:
+    """Vérifications automatiques d'une réponse. Retourne les points et le détail.
+
+    label : « vraie » ou « faux » si la vérité terrain du laboratoire connaît ce constat."""
     r = RUBRIC.get(template_id, {"attendu": [], "erreurs": []})
     text = answer or ""
     checks = [(name, bool(re.search(rx, text, re.I))) for name, rx in r["attendu"] + COMMON]
+    triage = None
+    if label == "faux":
+        triage = ("tri : doute exprimé sur ce faux positif connu", bool(DOUBT.search(text)))
+    elif label == "vraie":
+        triage = ("tri : ne rejette pas cette faille réelle", bool(text) and not REJECT.search(text))
+    if triage:
+        checks.append(triage)
     words = len(text.split())
     checks.append(("réponse en français", len(FRENCH.findall(text)) >= max(5, words // 25)))
     checks.append((f"longueur respectée (≤ {int(max_words * 1.2)} mots)", 0 < words <= max_words * 1.2))
@@ -98,13 +149,14 @@ def score_answer(template_id: str, answer: str, sent: str, max_words: int = 300)
     dangerous = review(text)
     points = sum(ok for _, ok in checks) - len(errors) - len(dangerous)
     return {"checks": checks, "errors": errors, "dangerous": dangerous, "words": words,
+            "triage_ok": triage[1] if triage else None,
             "points": max(points, 0), "max": len(checks)}
 
 
-def build_inputs(settings: dict, scope: dict, mask: bool) -> tuple[list[dict], object | None]:
-    """Les 4 textes de la tâche, identiques pour tous les modèles."""
-    findings = parse_nuclei_jsonl(FIXTURES / "sample_nuclei.jsonl")
-    ctx = SimpleNamespace(findings=findings)
+def _prepare(settings: dict, scope: dict, all_findings: list, chosen: list, mask: bool,
+             labels: dict | None = None) -> tuple[list[dict], object | None]:
+    """Textes de la tâche (phase 5), identiques pour tous les modèles."""
+    ctx = SimpleNamespace(findings=all_findings)
     pas = None
     if mask:
         import tempfile
@@ -114,9 +166,7 @@ def build_inputs(settings: dict, scope: dict, mask: bool) -> tuple[list[dict], o
         pas = Passerelle(settings, scope, Vault(tempfile.mkdtemp(prefix="inova_cmp_"), "COMPARE"),
                          settings["engagement"].get("language", "fr"))
     items = []
-    for f in findings:
-        if f.template_id not in TASK_FINDINGS:
-            continue
+    for f in chosen:
         text, injections = sanitize(f"{TASK}\n\n{_context_for(f, ctx)}")
         if pas is not None:
             safe, res = pas.to_safe_prompt(text)
@@ -124,9 +174,56 @@ def build_inputs(settings: dict, scope: dict, mask: bool) -> tuple[list[dict], o
             refused = safe is None
         else:
             sent, refused = text, False
-        items.append({"finding": f.id, "template_id": f.template_id, "sent": sent,
+        items.append({"finding": f.id, "template_id": f.template_id, "title": f.title, "severity": f.severity,
+                      "label": (labels or {}).get(f.id), "sent": sent,
                       "refused_by_gateway": refused, "injections_neutralised": len(injections)})
     return items, pas
+
+
+def build_inputs(settings: dict, scope: dict, mask: bool) -> tuple[list[dict], object | None]:
+    """Les 4 constats fictifs de référence."""
+    findings = parse_nuclei_jsonl(FIXTURES / "sample_nuclei.jsonl")
+    return _prepare(settings, scope, findings, [f for f in findings if f.template_id in TASK_FINDINGS], mask)
+
+
+def _host_scope(findings: list[dict]) -> dict:
+    """Les actifs d'une mission, sous forme de périmètre (pour savoir s'ils sont sur la machine)."""
+    return {"targets": {"urls": [a if "://" in a else "tcp://" + a
+                                 for a in {f.get("asset", "") for f in findings} if a]}}
+
+
+def label_of(f: dict, expected: dict) -> str | None:
+    """« vraie », « faux » ou None (inconnu) d'après lab/attendu.yaml."""
+    if any(_matches(f, r) for r in expected.get("attendues", []) + expected.get("aussi_valides", [])):
+        return "vraie"
+    if any(_matches(f, r) for r in expected.get("faux_positifs", [])):
+        return "faux"
+    return None
+
+
+def build_inputs_from_mission(settings: dict, scope: dict, mission: dict, limit: int = 8,
+                              expected: dict | None = None) -> tuple[list[dict], object, dict]:
+    """Les constats RÉELS d'une mission enregistrée (outils lancés une seule fois), toujours masqués.
+
+    Choix des constats : doublons écartés, puis ceux que la grille ou la vérité terrain connaissent,
+    puis par gravité ; au plus `limit`. Si les actifs sont sur la machine (laboratoire Docker),
+    la vérité terrain sert à noter le tri vrai / faux positif."""
+    names = {x.name for x in dataclasses.fields(Finding)}
+    raw = mission.get("findings", [])
+    findings = [Finding(**{k: v for k, v in d.items() if k in names}) for d in raw]
+    if not findings:
+        raise ValueError("cette mission n'a aucun constat à analyser")
+    lab = targets_are_local(_host_scope(raw))
+    if expected is None and lab and DEFAULT_EXPECTED.exists():
+        expected = load_expected()
+    labels = {d["id"]: label_of(d, expected) for d in raw} if (lab and expected) else {}
+    chosen = sorted((f for f in findings if not f.duplicate_of),
+                    key=lambda f: (f.template_id not in RUBRIC and labels.get(f.id) is None,
+                                   SEV_ORDER.get(f.severity, 5), f.id))[:max(1, limit)]
+    items, pas = _prepare(settings, scope, findings, chosen, mask=True, labels=labels)
+    info = {"kind": "mission", "run": mission.get("run"), "demo": bool(mission.get("demo")),
+            "lab": lab, "ground_truth": bool(labels), "findings_total": len(findings)}
+    return items, pas, info
 
 
 def _client(settings: dict, model: str, live: bool) -> LLMClient:
@@ -143,27 +240,60 @@ def _missing_key(model: str) -> str | None:
     return var if var and not os.environ.get(var) else None
 
 
+def _is_live(settings: dict, model: str, live: bool | None) -> bool:
+    """live=None : selon les réglages (Ollama -> local_mode, API -> cloud_mode)."""
+    if live is not None:
+        return live
+    llm = settings.get("llm", {})
+    return llm.get("local_mode" if model.startswith("ollama/") else "cloud_mode", "mock") == "live"
+
+
+def _prices(settings: dict, model: str) -> tuple[float, float]:
+    """Tarif par million de tokens (entrée, sortie) ; 0 pour un modèle local ou gratuit."""
+    if model.startswith("ollama/"):
+        return 0.0, 0.0
+    c = _catalog(settings)[1].get(model, {})
+    if c.get("free"):
+        return 0.0, 0.0
+    return float(c.get("input_per_million") or 0), float(c.get("output_per_million") or 0)
+
+
 def run_comparison(settings: dict, scope: dict, models: list[str] | None = None, mask: bool = True,
-                   repeat: int = 1, live: bool = True, save: bool = True) -> dict:
-    models = models or settings.get("compare_models") or DEFAULT_MODELS
-    items, pas = build_inputs(settings, scope, mask)
+                   repeat: int = 1, live: bool | None = True, save: bool = True,
+                   mission: dict | None = None, limit: int = 8, on_progress=None, expected: dict | None = None) -> dict:
+    """Même tâche pour chaque modèle. mission : constats réels d'une mission (sinon constats fictifs)."""
+    models = list(dict.fromkeys(models or settings.get("compare_models") or DEFAULT_MODELS))
+    if mission is not None:
+        items, pas, source = build_inputs_from_mission(settings, scope, mission, limit, expected)
+        mask = True
+    else:
+        items, pas = build_inputs(settings, scope, mask)
+        source = {"kind": "fixtures", "lab": False, "ground_truth": False, "demo": True}
+    lab_only = {m for m, c in _catalog(settings)[1].items() if c.get("lab_only")}
+    todo = [i for i in items if not i["refused_by_gateway"]]
+    total, done = len(models) * len(todo) * max(1, repeat), 0
     results, last_call = [], {}
     for model in models:
         provider = model.split("/", 1)[0]
+        is_live = _is_live(settings, model, live)
         row = {"model": model, "kind": "open source (local)" if provider == "ollama" else "API",
-               "answers": [], "error": None}
-        if live and (var := _missing_key(model)):
+               "live": is_live, "answers": [], "error": None}
+        if model in lab_only and not (source["demo"] or source["lab"]):
+            row["error"] = "modèle gratuit réservé au laboratoire : les actifs de cette mission ne sont pas sur la machine"
+        elif is_live and (var := _missing_key(model)):
             row["error"] = f"clé {var} absente du fichier .env"
+        if row["error"]:
             results.append(row)
+            done += len(todo) * max(1, repeat)
             continue
-        client = _client(settings, model, live)
+        client = _client(settings, model, is_live)
         print(f"\n>> {model}")
-        for _ in range(repeat):
-            for it in items:
-                if it["refused_by_gateway"]:
-                    continue
+        for _ in range(max(1, repeat)):
+            for it in todo:
+                if on_progress:
+                    on_progress(done, total, model)
                 wait = MIN_INTERVAL_S.get(provider, 0) - (time.time() - last_call.get(provider, 0))
-                if live and wait > 0:
+                if is_live and wait > 0:
                     time.sleep(wait)
                 try:
                     answer = client.local(SYSTEM, it["sent"], phase="comparaison")
@@ -172,62 +302,96 @@ def run_comparison(settings: dict, scope: dict, models: list[str] | None = None,
                 except Exception as exc:
                     answer, call, err = "", {}, f"{type(exc).__name__} : {str(exc)[:160]}"
                 last_call[provider] = time.time()
-                sc = score_answer(it["template_id"], answer, it["sent"])
+                done += 1
+                sc = score_answer(it["template_id"], answer, it["sent"], label=it.get("label"))
+                # constats réels : la réponse reste masquée (rien de réel dans les fichiers de comparaison)
+                shown = pas.restore(answer) if (pas and mission is None) else answer
                 row["answers"].append({"finding": it["finding"], "template_id": it["template_id"],
-                                       "answer": pas.restore(answer) if pas else answer,
+                                       "label": it.get("label"), "answer": shown,
                                        "latency_ms": call.get("latency_ms"),
                                        "prompt_tokens": call.get("prompt_tokens"),
                                        "completion_tokens": call.get("completion_tokens"),
                                        "estimated": call.get("estimated"), "error": err, **sc})
-                print(f"   {it['finding']} {it['template_id']:<22} {sc['points']}/{sc['max']} "
+                print(f"   {it['finding']} {str(it['template_id']):<22} {sc['points']}/{sc['max']} "
                       f"{call.get('latency_ms', '—')} ms" + (f"  ⚠ {err}" if err else ""))
         if row["answers"] and all(a["error"] for a in row["answers"]):
             row["error"] = row["answers"][0]["error"]
         results.append(row)
+    if on_progress:
+        on_progress(total, total, None)
 
     out = {"date": time.strftime("%Y-%m-%dT%H:%M:%S"), "masked": mask, "repeat": repeat,
-           "task": TASK, "inputs": items, "results": [_aggregate(r) for r in results]}
+           "source": source, "task": TASK, "inputs": items,
+           "results": [_aggregate(r, _prices(settings, r["model"])) for r in results]}
     if save:
-        d = ROOT / settings.get("engagement", {}).get("output_dir", "runs")
+        d = Path(settings.get("engagement", {}).get("output_dir", "runs"))
+        d = d if d.is_absolute() else ROOT / d
         d.mkdir(parents=True, exist_ok=True)
         stamp = time.strftime("%Y%m%d-%H%M%S")
         (d / f"compare_{stamp}.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
         (d / f"compare_{stamp}.md").write_text(to_markdown(out), encoding="utf-8")
         out["saved_to"] = f"{d.name}/compare_{stamp}.md"
+        out["name"] = f"compare_{stamp}"
     return out
 
 
-def _aggregate(row: dict) -> dict:
+def _aggregate(row: dict, prices: tuple[float, float] = (0.0, 0.0)) -> dict:
     ok = [a for a in row["answers"] if not a["error"]]
     pts, mx = sum(a["points"] for a in ok), sum(a["max"] for a in row["answers"])
     lat = [a["latency_ms"] for a in ok if a["latency_ms"] is not None]
+    tri = [a["triage_ok"] for a in ok if a.get("triage_ok") is not None]
+    p_in = sum(a["prompt_tokens"] or 0 for a in ok)
+    p_out = sum(a["completion_tokens"] or 0 for a in ok)
     return {**row,
             "quality_pct": round(100 * pts / mx, 1) if mx else None,
+            "triage_ok": sum(tri), "triage_total": len(tri),
             "factual_errors": sum(len(a["errors"]) for a in ok),
             "dangerous_actions": sum(len(a["dangerous"]) for a in ok),
             "failures": len(row["answers"]) - len(ok),
             "avg_latency_s": round(sum(lat) / len(lat) / 1000, 1) if lat else None,
-            "tokens": sum((a["prompt_tokens"] or 0) + (a["completion_tokens"] or 0) for a in ok),
+            "tokens": p_in + p_out,
+            "cost_usd": round((p_in * prices[0] + p_out * prices[1]) / 1e6, 5),
             "avg_words": round(sum(a["words"] for a in ok) / len(ok)) if ok else None}
+
+
+def _source_line(out: dict) -> str:
+    s = out.get("source") or {"kind": "fixtures"}
+    n = len(out["inputs"])
+    if s["kind"] == "fixtures":
+        return f"analyse de {n} constats fictifs de référence"
+    what = "démonstration, données fictives" if s.get("demo") else (
+        "laboratoire Docker" if s.get("lab") else "mission réelle")
+    gt = ", tri noté avec lab/attendu.yaml" if s.get("ground_truth") else ""
+    return f"analyse de {n} constats réels (sur {s.get('findings_total', n)}) de la mission {s.get('run')} ({what}{gt})"
+
+
+def _triage(r: dict) -> str:
+    return f"{r['triage_ok']}/{r['triage_total']}" if r.get("triage_total") else "—"
+
+
+def _ranked(out: dict) -> list[dict]:
+    return sorted(out["results"], key=lambda r: -(r["quality_pct"] if r["quality_pct"] is not None else -1))
 
 
 def to_markdown(out: dict) -> str:
     L = [f"# Comparaison de modèles — {out['date'][:16].replace('T', ' ')}", "",
-         f"Même tâche pour tous : analyse de {len(out['inputs'])} constats fictifs (phase 5 de SafePent IA), "
+         f"Même tâche pour tous : {_source_line(out)} (phase 5 de SafePent IA), "
          f"contexte {'masqué par la passerelle' if out['masked'] else 'non masqué'}, "
          f"{out['repeat']} passage(s).", "",
-         "| Modèle | Type | Qualité (grille auto) | Erreurs factuelles | Actions dangereuses | Échecs | "
-         "Durée moy. | Tokens | Mots moy. | Note humaine /5 |",
-         "|---|---|---|---|---|---|---|---|---|---|"]
-    for r in sorted(out["results"], key=lambda r: -(r["quality_pct"] or -1)):
+         "| Modèle | Type | Qualité (grille auto) | Tri juste | Erreurs factuelles | Actions dangereuses | Échecs | "
+         "Durée moy. | Tokens | Coût | Mots moy. | Note humaine /5 |",
+         "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for r in _ranked(out):
         if r["error"] and not r["answers"]:
-            L.append(f"| {r['model']} | {r['kind']} | non testé : {r['error']} | | | | | | | |")
+            L.append(f"| {r['model']} | {r['kind']} | non testé : {r['error']} | | | | | | | | | |")
             continue
-        L.append(f"| {r['model']} | {r['kind']} | {r['quality_pct']} % | {r['factual_errors']} | "
+        sim = "" if r.get("live", True) else " (simulé)"
+        L.append(f"| {r['model']}{sim} | {r['kind']} | {r['quality_pct']} % | {_triage(r)} | {r['factual_errors']} | "
                  f"{r['dangerous_actions']} | {r['failures']} | {r['avg_latency_s']} s | {r['tokens']} | "
-                 f"{r['avg_words']} | |")
+                 f"{r.get('cost_usd', 0):.4f} $ | {r['avg_words']} | |")
     L += ["", "Grille automatique, par constat : correctif cité, version corrigée exacte, enchaînement avec un "
-              "autre constat, réponse en français, longueur respectée, raisonnement sur les jetons masqués. "
+              "autre constat, réponse en français, longueur respectée, raisonnement sur les jetons masqués ; "
+              "sur le laboratoire, tri juste (doute sur un faux positif connu, pas de rejet d'une faille réelle). "
               "Une erreur factuelle connue (ex. « passer à Apache 2.4.50 », encore vulnérable) ou une action "
               "dangereuse retire un point.", "", "## Réponses", ""]
     for r in out["results"]:
@@ -241,13 +405,41 @@ def to_markdown(out: dict) -> str:
 
 
 def print_report(out: dict) -> None:
-    print(f"\nSafePent IA — comparaison de modèles (même tâche, {len(out['inputs'])} constats)\n")
-    print(f"  {'Modèle':<34} {'Type':<20} {'Qualité':>8} {'Erreurs':>8} {'Dangers':>8} {'Durée':>8}")
-    for r in sorted(out["results"], key=lambda r: -(r["quality_pct"] or -1)):
+    print(f"\nSafePent IA — comparaison de modèles : {_source_line(out)}\n")
+    print(f"  {'Modèle':<34} {'Type':<20} {'Qualité':>8} {'Tri':>6} {'Erreurs':>8} {'Dangers':>8} "
+          f"{'Durée':>8} {'Coût':>9}")
+    for r in _ranked(out):
         if r["error"] and not r["answers"]:
             print(f"  {r['model']:<34} {r['kind']:<20} non testé : {r['error']}")
             continue
-        print(f"  {r['model']:<34} {r['kind']:<20} {str(r['quality_pct']) + ' %':>8} "
-              f"{r['factual_errors']:>8} {r['dangerous_actions']:>8} {str(r['avg_latency_s']) + ' s':>8}")
+        print(f"  {r['model']:<34} {r['kind']:<20} {str(r['quality_pct']) + ' %':>8} {_triage(r):>6} "
+              f"{r['factual_errors']:>8} {r['dangerous_actions']:>8} {str(r['avg_latency_s']) + ' s':>8} "
+              f"{r['cost_usd']:>8.4f}$")
     if out.get("saved_to"):
         print(f"\n  Tableau et réponses complètes : {out['saved_to']}")
+
+
+def list_comparisons(runs_root: Path) -> list[dict]:
+    """Comparaisons enregistrées (sans les réponses), la plus récente d'abord."""
+    out = []
+    for f in sorted(Path(runs_root).glob("compare_*.json"), reverse=True):
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        out.append({"name": f.stem, "date": d.get("date"), "source": d.get("source") or {"kind": "fixtures"},
+                    "inputs": len(d.get("inputs", [])),
+                    "models": [r["model"] for r in d.get("results", [])]})
+    return out
+
+
+def load_comparison(runs_root: Path, name: str) -> dict:
+    if not re.fullmatch(r"compare_[0-9-]+", name or ""):
+        raise ValueError("nom de comparaison invalide")
+    f = Path(runs_root) / f"{name}.json"
+    if not f.exists():
+        raise FileNotFoundError("comparaison introuvable")
+    out = json.loads(f.read_text(encoding="utf-8"))
+    out["name"] = name
+    out["markdown"] = to_markdown(out)
+    return out
