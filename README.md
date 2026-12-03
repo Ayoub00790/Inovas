@@ -116,6 +116,9 @@ Chaque mission produit `runs/<mission>/` : `rapport.md`, `audit.jsonl`, `usage.j
 |---|---|---|---|
 | `fr_core_news_md` | **0,0 %** (0/67) | 29,4 % (5/17) | 0,0 % |
 | `fr_core_news_sm` | 3,0 % (2/67) | 29,4 % (5/17) | 0,0 % |
+| `fr_core_news_lg` | 0,0 % (0/67) | 35,3 % (6/17) | 0,0 % |
+
+`md` est retenu : `lg`, 14 fois plus lourd, ne fait pas mieux (une valeur difficile de plus lui échappe).
 
 Méthode, itérations et limites (à lire avant de citer ces chiffres) : [docs/EVALUATION.md](docs/EVALUATION.md).
 

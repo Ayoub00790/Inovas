@@ -23,6 +23,7 @@ adresses, CIN, données obfusquées).
 | 1 — détecteurs initiaux | `fr_core_news_sm` | **20,9 %** (14/67) | 76,5 % (13/17) | 32,1 % (27/84) | 1,8 % | 2,4 % |
 | 2 — détecteurs améliorés | `fr_core_news_sm` | **3,0 %** (2/67) | 29,4 % (5/17) | 8,3 % (7/84) | 0,0 % | 0,0 % |
 | 2 — détecteurs améliorés | `fr_core_news_md` | **0,0 %** (0/67) | 29,4 % (5/17) | 6,0 % (5/84) | 0,0 % | 0,0 % |
+| 2 — détecteurs améliorés | `fr_core_news_lg` | **0,0 %** (0/67) | 35,3 % (6/17) | 7,1 % (6/84) | 0,0 % | 0,0 % |
 
 ### Ce que l'itération 1 a révélé (et ce qui a été corrigé)
 - Secrets au format `.env` (`DB_PASSWORD=…`), JSON (`"password": "…"`), PHP `define('DB_PASSWORD', '…')`,
@@ -40,6 +41,12 @@ adresses, CIN, données obfusquées).
 Les **noms de personnes dans un tableau** (sortie sqlmap) échappaient au petit modèle `sm` ; le modèle
 `md` les détecte, ainsi que des noms écrits en minuscules et des adresses. C'est ce qui fait passer la
 fuite effective standard de 3,0 % à **0 %**. Coût : ~40 Mo à télécharger.
+
+### Pourquoi pas le grand modèle `lg` (mesure du 3 décembre 2026)
+Question des encadrants : un modèle plus gros ferait-il mieux ? Mesuré sur le même corpus, `lg` (~570 Mo)
+n'apporte **rien sur les cas standard** (0/67, comme `md`) et laisse passer **une valeur difficile de
+plus** : le nom « el amrani » écrit en minuscules dans une phrase (cas F3), que `md` détecte. Plus gros
+ne veut donc pas dire meilleur ici. **Choix retenu : `md`**, meilleur résultat mesuré, 14 fois plus léger.
 
 ## Constat de la première mission réelle (Claude Haiku 5.5) : le masquage peut gêner le raisonnement
 
