@@ -1,6 +1,6 @@
-# Périmètre du laboratoire INOVA (copier dans config/scope.yaml)
+# Périmètre du laboratoire SafePent IA (copier dans config/scope.yaml)
 authorization:
-  client: Laboratoire INOVA
+  client: Laboratoire SafePent IA
   reference: Laboratoire personnel (Juice Shop + Vulhub)
   signed_by: Ayoub Benkhajjou
   valid_from: '2026-11-21'

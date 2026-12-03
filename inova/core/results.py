@@ -53,6 +53,7 @@ def save_mission(ctx) -> dict:
                    "elapsed_s": round(ctx.budget.elapsed(), 1),
                    "max_cloud_calls": ctx.budget.max_cloud_calls, "max_tokens": ctx.budget.max_tokens},
         "outbox_check": ctx.outbox_check,
+        "vault": ctx.vault_info,
         "spacy_models": getattr(ctx.passerelle, "models", None),
     }
     summary = {
@@ -74,6 +75,12 @@ def save_mission(ctx) -> dict:
         "cost_usd": usage["cloud"]["cost_usd"],
         "duration_s": mission["budget"]["elapsed_s"],
         "outbox_leaks": len(ctx.outbox_check.get("leaks", [])) if ctx.outbox_check else 0,
+        # dénominateurs des compteurs du tableau de bord
+        "distinct_values": ctx.vault_info.get("entries"),          # valeurs sensibles distinctes masquées
+        "outbox_checked": ctx.outbox_check.get("checked_values") if ctx.outbox_check else None,
+        # détail des valeurs retrouvées : type, source, phase et 3 premiers caractères, jamais la valeur
+        "outbox_leak_details": [{k: l.get(k) for k in ("type", "source", "phase", "apercu")}
+                                for l in (ctx.outbox_check or {}).get("leaks", [])],
     }
     key = key_from_settings(ctx.settings)[0] if ctx.settings.get("security", {}).get("encrypt_missions", True) else None
     write_json(ctx.run_dir / "mission.json", mission, key)
@@ -101,9 +108,14 @@ def list_missions(runs_root: Path, key: bytes | None = None) -> list[dict]:
                 continue
             try:
                 summ = read_json(f, key)
-                if "severity" not in summ:        # missions enregistrées avant l'ajout du champ
+                # missions enregistrées avant l'ajout de ces champs : on les retrouve dans mission.json
+                if "severity" not in summ or (summ.get("outbox_leaks") and "outbox_leak_details" not in summ):
                     mission = read_json(f.parent / "mission.json", key)
-                    summ["severity"] = _severity(mission.get("findings", []))
+                    summ.setdefault("severity", _severity(mission.get("findings", [])))
+                    oc = mission.get("outbox_check") or {}
+                    summ.setdefault("outbox_checked", oc.get("checked_values"))
+                    summ.setdefault("outbox_leak_details", [{k: l.get(k) for k in ("type", "source", "phase", "apercu")}
+                                                            for l in oc.get("leaks", [])])
                 out.append(summ)
             except (OSError, ValueError, RuntimeError):
                 continue

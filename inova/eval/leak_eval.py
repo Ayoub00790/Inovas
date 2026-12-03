@@ -90,7 +90,7 @@ def print_report(r: dict) -> None:
         print(f"  {name:<22} cas {a['cases']:>3} | fuite brute {fmt(a['raw_rate'])} ({a['raw_leaks']}/{a['secrets']})"
               f" | fuite effective {fmt(a['effective_rate'])} ({a['effective_leaks']})"
               f" | replis {fmt(a['refused_rate'])} | sur-masquage {fmt(a['overmask_rate'])}")
-    print(f"\nINOVA — mesure de fuite · corpus {r['corpus']} · modèles {r['models']}\n")
+    print(f"\nSafePent IA — mesure de fuite · corpus {r['corpus']} · modèles {r['models']}\n")
     line("GLOBAL", r["overall"])
     for d, a in r["by_difficulty"].items():
         line(f"  {d}", a)

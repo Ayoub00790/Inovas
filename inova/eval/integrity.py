@@ -3,7 +3,7 @@
 
   1. journal d'audit : chaîne d'empreintes SHA-256 intacte ;
   2. preuves : chaque fichier a toujours l'empreinte SHA-256 enregistrée en phase 6 ;
-  3. index des preuves : sceau HMAC-SHA256 valide (calculé avec la clé d'INOVA) ;
+  3. index des preuves : sceau HMAC-SHA256 valide (calculé avec la clé de SafePent IA) ;
   4. mission.json : chiffré et déchiffrable avec la clé (sinon : clé perdue ou fichier modifié).
 """
 from __future__ import annotations
@@ -65,7 +65,7 @@ def verify_run(runs_root: Path, settings: dict, run: str | None = None) -> dict:
 
 
 def print_report(res: dict) -> None:
-    print(f"\nINOVA — intégrité de la mission {res['mission']}")
+    print(f"\nSafePent IA — intégrité de la mission {res['mission']}")
     print(f"   clé : {res['key_source']}\n")
     for c in res["checks"]:
         mark = {True: "OK ", False: "KO ", None: " - "}[c["ok"]]

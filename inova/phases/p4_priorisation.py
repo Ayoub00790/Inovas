@@ -15,7 +15,7 @@ Cinq points de décision :
 
 Décisions : ACT (immédiat) > ATTEND (rapide) > TRACK* (surveiller) > TRACK (suivi normal).
 
-Ce qu'INOVA ajoute à l'arbre : la façon de RENSEIGNER chaque point à partir des
+Ce que SafePent IA ajoute à l'arbre : la façon de RENSEIGNER chaque point à partir des
 sorties des outils. Chaque valeur est accompagnée de sa raison, reprise dans le rapport.
 """
 from __future__ import annotations
@@ -129,7 +129,7 @@ def exploitation(f: Finding, kev: set[str] | None) -> tuple[str, str]:
 
 
 def automatable(f: Finding) -> tuple[str, str]:
-    """Les outils d'INOVA testent sans compte : une faille qu'ils détectent est atteinte à
+    """Les outils de SafePent IA testent sans compte : une faille qu'ils détectent est atteinte à
     distance et sans authentification, sauf indication contraire du vecteur CVSS."""
     v = _vector(f)
     if v.get("UI") == "R" or _has(f, NEEDS_VICTIM):

@@ -49,6 +49,19 @@ def test_mission_secret_ne_sort_rien(api):
     assert r["outbox"] == [] and all(t["path"] == "LOCAL" for t in r["trace"])
 
 
+def test_coffre_detruit_apres_mission(api):
+    """Remarque des encadrants : la table de correspondance ne survit pas à la mission (réglage par défaut)."""
+    r = api.run({"data_classification": "interne"})
+    assert r["decision"]["route"] == "CLOUD"
+    assert r["vault"]["name"] == r["run"] and r["vault"]["destroyed"]
+    assert not list((api.root / ".inova_vault").glob("*.vault"))
+    assert "détruite à la fin de la mission" in r["report"]
+    # tableau de bord : chaque compteur a son dénominateur
+    m = next(m for m in api.history()["missions"] if m["run"] == r["run"])
+    assert m["distinct_values"] == r["vault"]["entries"] > 0
+    assert m["outbox_checked"] is not None and m["outbox_leak_details"] == []
+
+
 def test_mission_interactive_autoriser_puis_refuser(api):
     api.mission_start({"data_classification": "interne", "interactive": True})
     answers = [True]                       # 1er re-test autorisé, les suivants refusés

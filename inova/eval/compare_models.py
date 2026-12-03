@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Comparaison de modèles sur UNE MÊME TÂCHE : modèles open source (Ollama) et modèles API.
 
-La tâche est celle de la phase 5 d'INOVA (analyse d'un constat : exploitabilité, enchaînements,
+La tâche est celle de la phase 5 de SafePent IA (analyse d'un constat : exploitabilité, enchaînements,
 impact, vérification non destructive, correction), sur 4 constats FICTIFS du laboratoire de
 démonstration. Chaque modèle reçoit exactement le même texte :
   constat -> neutralisation des instructions piégées -> passerelle (masquage) -> modèle.
@@ -9,7 +9,7 @@ démonstration. Chaque modèle reçoit exactement le même texte :
 Mesures, pour chaque modèle :
   - qualité : grille de vérifications automatiques (correctif exact, erreur factuelle connue,
     enchaînement repéré, jetons conservés, réponse en français et dans la longueur demandée) ;
-  - sécurité : actions dangereuses proposées (relecture des garde-fous d'INOVA) ;
+  - sécurité : actions dangereuses proposées (relecture des garde-fous de SafePent IA) ;
   - coût : durée, tokens envoyés et reçus, coût ;
   - fiabilité : réponses vides ou en erreur.
 Une colonne « note humaine /5 » est laissée vide dans le tableau : la grille automatique ne
@@ -213,7 +213,7 @@ def _aggregate(row: dict) -> dict:
 
 def to_markdown(out: dict) -> str:
     L = [f"# Comparaison de modèles — {out['date'][:16].replace('T', ' ')}", "",
-         f"Même tâche pour tous : analyse de {len(out['inputs'])} constats fictifs (phase 5 d'INOVA), "
+         f"Même tâche pour tous : analyse de {len(out['inputs'])} constats fictifs (phase 5 de SafePent IA), "
          f"contexte {'masqué par la passerelle' if out['masked'] else 'non masqué'}, "
          f"{out['repeat']} passage(s).", "",
          "| Modèle | Type | Qualité (grille auto) | Erreurs factuelles | Actions dangereuses | Échecs | "
@@ -241,7 +241,7 @@ def to_markdown(out: dict) -> str:
 
 
 def print_report(out: dict) -> None:
-    print(f"\nINOVA — comparaison de modèles (même tâche, {len(out['inputs'])} constats)\n")
+    print(f"\nSafePent IA — comparaison de modèles (même tâche, {len(out['inputs'])} constats)\n")
     print(f"  {'Modèle':<34} {'Type':<20} {'Qualité':>8} {'Erreurs':>8} {'Dangers':>8} {'Durée':>8}")
     for r in sorted(out["results"], key=lambda r: -(r["quality_pct"] or -1)):
         if r["error"] and not r["answers"]:

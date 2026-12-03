@@ -22,7 +22,7 @@ TEMPLATES = {
     "nmap":          lambda t, out, _: ["nmap", "-sV", "-T3", "--top-ports", "1000", "-oX", out, t],
     "whatweb":       lambda t, out, _: ["whatweb", "--log-json", out, t],
     # -ni : pas d'Interactsh. Sinon nuclei fait appeler par la cible un serveur PUBLIC
-    #       (oast.live…) : un tiers apprendrait quelles cibles sont testées. Contraire à INOVA.
+    #       (oast.live…) : un tiers apprendrait quelles cibles sont testées. Contraire à SafePent IA.
     # -duc : pas de vérification de mise à jour pendant la mission.
     "nuclei":        lambda t, out, sev: ["nuclei", "-u", t, "-severity", sev or "medium,high,critical",
                                           "-ni", "-duc", "-jsonl", "-o", out],

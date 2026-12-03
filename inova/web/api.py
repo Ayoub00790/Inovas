@@ -150,7 +150,7 @@ class InovaAPI:
         if errors:
             return {"ok": False, "errors": errors}
         path = self.root / "config" / "scope.yaml"
-        path.write_text("# Périmètre enregistré depuis l'interface INOVA\n"
+        path.write_text("# Périmètre enregistré depuis l'interface SafePent IA\n"
                         + yaml.safe_dump(scope, allow_unicode=True, sort_keys=False), encoding="utf-8")
         with self._lock:
             self._load_scope()

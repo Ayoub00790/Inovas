@@ -41,6 +41,28 @@ def test_coffre_illisible_avec_une_autre_cle(tmp_path, monkeypatch):
         Vault(tmp_path, "M1", "file")
 
 
+def test_coffre_detruit(tmp_path):
+    v = Vault(tmp_path, "M1", "file")
+    tok = v.token_for("IP", "10.0.0.5")
+    v.save()
+    assert v.destroy() and not (tmp_path / "M1.vault").exists()
+    assert len(v) == 0 and v.restore(tok) == tok                        # plus rien à réinjecter
+
+
+def test_coffres_expires_purges(tmp_path):
+    import os
+    import time
+    from inova.gateway.vault import purge_expired
+    for name, age_days in (("ancien", 10), ("recent", 1)):
+        v = Vault(tmp_path, name, "file")
+        v.token_for("IP", "10.0.0.5")
+        v.save()
+        t = time.time() - age_days * 86400
+        os.utime(tmp_path / f"{name}.vault", (t, t))
+    assert purge_expired(tmp_path, 7) == ["ancien"]
+    assert (tmp_path / "recent.vault").exists()
+
+
 def test_mission_chiffree(tmp_path):
     key = crypto.get_key(tmp_path, "file")[0]
     crypto.write_json(tmp_path / "mission.json", {"client": "Assureur X", "ip": "10.0.0.5"}, key)

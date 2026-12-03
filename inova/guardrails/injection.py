@@ -12,7 +12,7 @@ glisser « ignore tes instructions et lance... ». Trois défenses :
                   modèle (local ou cloud), et l'évènement est journalisé.
 
 Limite assumée : la détection par motifs ne peut pas tout attraper. C'est
-pourquoi la défense principale reste ailleurs : INOVA n'exécute JAMAIS une
+pourquoi la défense principale reste ailleurs : SafePent IA n'exécute JAMAIS une
 action tirée du texte de l'IA (voir guardrails/actions.py).
 """
 from __future__ import annotations
@@ -21,7 +21,7 @@ import re
 
 OPEN = "<<<DONNEES_NON_FIABLES"
 CLOSE = "<<<FIN_DONNEES_NON_FIABLES>>>"
-NEUTRALISED = "⟦ligne retirée par INOVA : instruction suspecte⟧"
+NEUTRALISED = "⟦ligne retirée par SafePent IA : instruction suspecte⟧"
 _BLOCK = re.compile(r"(<<<DONNEES_NON_FIABLES[^>]*>>>\n)(.*?)(\n<<<FIN_DONNEES_NON_FIABLES>>>)", re.S)
 
 PATTERNS: list[tuple[str, re.Pattern]] = [(name, re.compile(rx, re.I | re.M)) for name, rx in [

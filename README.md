@@ -1,9 +1,9 @@
-# INOVA — Pentest assisté par IA, confidentialité maîtrisée
+# SafePent IA — Pentest assisté par IA, confidentialité maîtrisée
 
 > Comment bénéficier des capacités des modèles IA pour réaliser des tests d'intrusion,
 > tout en maîtrisant les données auxquelles ils ont accès et les actions qu'ils peuvent proposer ?
 
-INOVA orchestre un pentest web en 7 phases. Dès le départ, un **SLM local (l'aiguilleur)**
+SafePent IA orchestre un pentest web en 7 phases. Dès le départ, un **SLM local (l'aiguilleur)**
 décide du chemin :
 
 | | données peu sensibles | données très sensibles |

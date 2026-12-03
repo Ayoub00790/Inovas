@@ -1,5 +1,5 @@
 # ============================================================
-# INOVA — paramètres généraux
+# SafePent IA — paramètres généraux
 # ============================================================
 
 engagement:
@@ -37,7 +37,9 @@ gateway:                      # passerelle Presidio
   min_confidence: 0.60        # en dessous : détection jugée "incertaine"
   uncertain_band: 0.35        # score entre 0.35 et 0.60 -> incertain -> fail-closed
   max_uncertain_spans: 0      # au-delà : on refuse d'envoyer au cloud
-  vault_dir: ".inova_vault"   # table de correspondance chiffrée (LOCALE)
+  vault_dir: ".inova_vault"   # table de correspondance chiffrée (LOCALE), une par mission
+  vault_retention_days: 0     # 0 : détruite à la fin de la mission (défaut)
+                              # N : conservée chiffrée N jours (relecture, litige), puis purgée
   spacy_models:               # le premier modèle installé de chaque liste est utilisé
     fr: ["fr_core_news_md", "fr_core_news_sm"]
     en: ["en_core_web_sm"]

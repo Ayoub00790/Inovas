@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Tests de NON-FUITE : la propriété centrale d'INOVA."""
+"""Tests de NON-FUITE : la propriété centrale de SafePent IA."""
 import pytest
 
 from inova.core.models import SafePrompt

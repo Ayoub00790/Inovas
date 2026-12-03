@@ -46,6 +46,36 @@ def build_context(settings: dict, scope: dict, demo: bool, auto_approve: bool) -
     return ctx
 
 
+def _open_vault(ctx: Context) -> None:
+    """Un coffre par mission (nommé comme son dossier) ; les coffres expirés sont purgés."""
+    from .core.config import ROOT
+    from .gateway.passerelle import Passerelle
+    from .gateway.vault import Vault, purge_expired
+    gw = ctx.settings["gateway"]
+    vault_dir = Path(gw.get("vault_dir", ".inova_vault"))
+    vault_dir = vault_dir if vault_dir.is_absolute() else ROOT / vault_dir
+    days = float(gw.get("vault_retention_days", 0))
+    purged = purge_expired(vault_dir, days) if days > 0 else []
+    if purged:
+        ctx.audit.event("coffres_purges", nombre=len(purged), retention_jours=days)
+    vault = Vault(vault_dir, ctx.run_dir.name, ctx.settings.get("security", {}).get("key_store", "auto"))
+    ctx.vault_info = {"name": ctx.run_dir.name, "retention_days": days, "destroyed": False}
+    ctx.passerelle = Passerelle(ctx.settings, ctx.scope, vault,
+                                ctx.settings["engagement"].get("language", "fr"))
+
+
+def _close_vault(ctx: Context) -> None:
+    if not ctx.passerelle or not ctx.vault_info:
+        return
+    entries = ctx.vault_info["entries"] = len(ctx.passerelle.vault)   # valeurs sensibles distinctes
+    if ctx.vault_info["retention_days"] <= 0:
+        ctx.passerelle.vault.destroy()
+        ctx.vault_info["destroyed"] = True
+        ctx.audit.event("coffre_detruit", entrees=entries)
+    else:
+        ctx.audit.event("coffre_conserve", retention_jours=ctx.vault_info["retention_days"])
+
+
 def run(settings_path: str, scope_path: str, demo: bool = False, auto_approve: bool = False) -> Context:
     return run_with(load_yaml(settings_path), load_yaml(scope_path), demo, auto_approve)
 
@@ -63,24 +93,20 @@ def run_with(settings: dict, scope: dict, demo: bool = False, auto_approve: bool
 
     # La passerelle (Presidio) n'est chargée que si le pentest part au cloud
     if ctx.decision.route == Route.CLOUD:
-        from .gateway.passerelle import Passerelle
-        from .gateway.vault import Vault
-        from .core.config import ROOT
-        vault_dir = Path(ctx.settings["gateway"].get("vault_dir", ".inova_vault"))
-        vault = Vault(vault_dir if vault_dir.is_absolute() else ROOT / vault_dir,
-                      ctx.settings["engagement"]["id"],
-                      ctx.settings.get("security", {}).get("key_store", "auto"))
-        ctx.passerelle = Passerelle(ctx.settings, ctx.scope, vault,
-                                    ctx.settings["engagement"].get("language", "fr"))
+        _open_vault(ctx)
 
     ctx.reasoner = Reasoner(ctx.decision, ctx.passerelle, ctx.llm, ctx.audit, guard=ctx.guard)
     ctx.runner = ToolRunner(ctx.settings, ctx.guard, ctx.run_dir, ctx.audit)
 
-    for i, phase in enumerate(PHASES, start=1):
-        _title(i, ctx)
-        t0 = time.time()
-        phase.run(ctx)
-        ctx.audit.event("duree_phase", phase=PHASE_NAMES[i], s=round(time.time() - t0, 1))
+    try:
+        for i, phase in enumerate(PHASES, start=1):
+            _title(i, ctx)
+            t0 = time.time()
+            phase.run(ctx)
+            ctx.audit.event("duree_phase", phase=PHASE_NAMES[i], s=round(time.time() - t0, 1))
+    finally:
+        # rapport écrit (ou mission interrompue) : la table n'est plus utile
+        _close_vault(ctx)
 
     save_mission(ctx)
     if ctx.on_phase:

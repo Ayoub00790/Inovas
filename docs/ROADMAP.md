@@ -1,4 +1,4 @@
-# INOVA — Feuille de route pour terminer le projet
+# SafePent IA — Feuille de route pour terminer le projet
 
 Le projet a trois livrables : **(1) le prototype**, **(2) le cadre de garde-fous éthiques**,
 **(3) l'analyse ROI** face au pentest classique. Voici ce qui est fait et ce qui reste,
@@ -61,7 +61,7 @@ Comparer sur le même laboratoire (données fictives uniquement) :
 | Config. | Comment l'obtenir | Ce qu'elle prouve |
 |---|---|---|
 | A — tout local | mission en classification « Secret » (route LOCAL_RESTRICTED) | plancher de capacité, fuite nulle |
-| B — **INOVA** | mission en classification « Interne » (route CLOUD) | la solution |
+| B — **SafePent IA** | mission en classification « Interne » (route CLOUD) | la solution |
 | C — cloud sans masquage | mode « référence » à ajouter, réservé au laboratoire | plafond de capacité |
 
 Relever pour chacune (onglet **Historique**) : vulnérabilités confirmées, enchaînements trouvés,
@@ -76,9 +76,9 @@ Appui bibliographique : PentestGPT (arXiv 2308.06782), p. 6 (§4.3) et p. 8 (Fin
 - [ ] Procédure en cas d'incident (fuite détectée dans l'outbox, cible hors périmètre, piège détecté…).
 
 ## Étape 7 — Analyse ROI (S10) — livrable 3
-- [ ] Mesurer la durée d'un pentest manuel de référence sur le labo vs INOVA.
-- [ ] Coûts INOVA : tokens cloud (déjà mesurés dans `usage.jsonl`), matériel/GPU, temps de supervision humaine.
-- [ ] ROI = (heures économisées × taux journalier − coûts INOVA) / coûts INOVA.
+- [ ] Mesurer la durée d'un pentest manuel de référence sur le labo vs SafePent IA.
+- [ ] Coûts SafePent IA : tokens cloud (déjà mesurés dans `usage.jsonl`), matériel/GPU, temps de supervision humaine.
+- [ ] ROI = (heures économisées × taux journalier − coûts SafePent IA) / coûts SafePent IA.
 - [ ] Ajouter la valeur non monétaire : couverture, rapport homogène, confidentialité **mesurée**.
 
 ## Étape 8 — Rédaction et soutenance

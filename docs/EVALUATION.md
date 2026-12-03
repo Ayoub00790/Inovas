@@ -1,4 +1,4 @@
-# INOVA — Mesure du taux de fuite de la passerelle
+# SafePent IA — Mesure du taux de fuite de la passerelle
 
 Commande : `python -m inova.main eval-leaks` (ou onglet **Évaluation** de l'interface).
 Corpus : `tests/fixtures/leak_cases.json` — **56 cas fictifs**, 84 valeurs sensibles, 41 éléments
@@ -191,12 +191,12 @@ et les sorties brutes des outils (`evidence/`, scellées par SHA-256) ; protecti
 chiffrement du disque (BitLocker).
 
 ### 3. Priorisation alignée sur le SSVC de la CISA
-L'ancienne règle (exploitation, exposition, criticité) était « inspirée » de SSVC. INOVA applique
+L'ancienne règle (exploitation, exposition, criticité) était « inspirée » de SSVC. SafePent IA applique
 maintenant l'**arbre officiel de la CISA** (guide CISA, tableau 9, 36 feuilles), recopié et testé
-feuille par feuille (`tests/test_ssvc.py`). Ce qu'INOVA ajoute : la façon de renseigner chaque point
+feuille par feuille (`tests/test_ssvc.py`). Ce que SafePent IA ajoute : la façon de renseigner chaque point
 à partir des sorties des outils, avec sa justification dans le rapport.
 
-| Point de décision (CISA) | Valeurs | Comment INOVA le renseigne |
+| Point de décision (CISA) | Valeurs | Comment SafePent IA le renseigne |
 |---|---|---|
 | Exploitation | none / PoC / active | **catalogue KEV de la CISA** (téléchargé, rien n'est envoyé) ; à défaut étiquette `kev` du test ou EPSS ≥ 0,5 ; PoC si EPSS ≥ 0,05 ou test public confirmé de gravité haute |
 | Automatable | no / yes | « yes » si l'outil l'a atteinte à distance sans compte ; « no » si victime nécessaire (XSS, CSRF) ou compte requis (vecteur CVSS) |

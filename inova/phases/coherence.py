@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Fiabilité des constats : moins de faux positifs, moins de doublons.
 
-Un scanner à signatures peut se tromper ou se répéter. Avant la priorisation, INOVA
+Un scanner à signatures peut se tromper ou se répéter. Avant la priorisation, SafePent IA
 croise ce que disent les différentes sources :
 
   1. Contradiction de versions : deux constats sur le même site affirment des

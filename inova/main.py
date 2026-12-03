@@ -29,7 +29,7 @@ def default_scope() -> str:
 
 def main() -> None:
     load_dotenv()
-    ap = argparse.ArgumentParser(prog="inova", description="INOVA — pentest assisté par IA, confidentialité maîtrisée")
+    ap = argparse.ArgumentParser(prog="inova", description="SafePent IA — pentest assisté par IA, confidentialité maîtrisée")
     ap.add_argument("--settings", default=str(ROOT / "config" / "settings.yaml"))
     sub = ap.add_subparsers(dest="cmd", required=True)
 

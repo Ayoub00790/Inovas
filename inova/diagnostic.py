@@ -16,7 +16,7 @@ import tempfile
 from .core.config import load_dotenv, load_yaml
 from .llm.client import API_KEY_VARS, LLMClient
 
-TEST_TEXT = "Test INOVA : réponds uniquement OK. Serveur 10.99.0.42, password=Diagnostic2026, hôte srv-test.labo.local."
+TEST_TEXT = "Test SafePent IA : réponds uniquement OK. Serveur 10.99.0.42, password=Diagnostic2026, hôte srv-test.labo.local."
 OK, KO, INFO = "  [OK] ", "  [ÉCHEC] ", "  [i] "
 
 
@@ -29,7 +29,7 @@ def run(settings_path: str, scope_path: str) -> int:
     settings, scope = load_yaml(settings_path), load_yaml(scope_path)
     llm = LLMClient(settings)
     problems = 0
-    print(f"\nINOVA — diagnostic\n{INFO}.env : {', '.join(loaded) if loaded else 'aucune variable chargée'}")
+    print(f"\nSafePent IA — diagnostic\n{INFO}.env : {', '.join(loaded) if loaded else 'aucune variable chargée'}")
     print(f"{INFO}SLM local : {llm.local_model} (mode {llm.local_mode})")
     print(f"{INFO}LLM cloud : {llm.cloud_model} (mode {llm.cloud_mode})")
 

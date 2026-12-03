@@ -2,7 +2,9 @@
 """Table de correspondance jeton <-> valeur réelle.
 
 - Reste 100 % LOCALE, chiffrée sur disque (Fernet / AES).
-- Une par mission (engagement) : les jetons ne se mélangent pas entre clients.
+- Une par mission : les jetons ne se mélangent ni entre clients ni entre missions.
+- Durée de vie réglable (gateway.vault_retention_days) : 0 = détruite à la fin de la mission,
+  N = conservée chiffrée N jours puis purgée au lancement d'une mission suivante.
 - Cohérente : une même valeur reçoit toujours le même jeton ;
   deux valeurs différentes reçoivent deux jetons différents.
 - Jamais affichée ni journalisée (__repr__ volontairement muet).
@@ -12,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -74,8 +77,43 @@ class Vault:
         """Valeur réelle d'un jeton (usage LOCAL uniquement : interface sur 127.0.0.1)."""
         return self._reverse.get(token)
 
+    def destroy(self) -> bool:
+        """Efface la table : mémoire vidée, fichier écrasé puis supprimé. Renvoie True si un fichier existait."""
+        self._forward.clear()
+        self._reverse.clear()
+        self._counters.clear()
+        return _wipe(self.path)
+
     def __len__(self) -> int:
         return len(self._forward)
 
     def __repr__(self) -> str:   # ne jamais exposer le contenu
         return f"<Vault entries={len(self)}>"
+
+
+def _wipe(path: Path) -> bool:
+    """Écrase le fichier avec des octets aléatoires avant de le supprimer."""
+    if not path.exists():
+        return False
+    size = path.stat().st_size
+    fd = os.open(path, os.O_WRONLY | getattr(os, "O_BINARY", 0))
+    try:
+        os.write(fd, os.urandom(size))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    path.unlink()
+    return True
+
+
+def purge_expired(vault_dir: str | Path, retention_days: float) -> list[str]:
+    """Supprime les coffres plus vieux que la durée de conservation. Renvoie les noms purgés."""
+    vault_dir = Path(vault_dir)
+    if not vault_dir.exists():
+        return []
+    limit = time.time() - max(retention_days, 0) * 86400
+    purged = []
+    for p in vault_dir.glob("*.vault"):
+        if p.stat().st_mtime < limit and _wipe(p):
+            purged.append(p.stem)
+    return purged

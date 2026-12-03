@@ -1,6 +1,6 @@
-# Laboratoire INOVA
+# Laboratoire SafePent IA
 
-Applications volontairement vulnérables, choisies pour ce que les outils d'INOVA savent
+Applications volontairement vulnérables, choisies pour ce que les outils de SafePent IA savent
 détecter : **des CVE connues et des erreurs de configuration** (nuclei), avec des scores
 CVSS / EPSS élevés et souvent présentes dans le catalogue CISA KEV. Elles alimentent donc
 toute la chaîne : priorisation SSVC (décisions ACT), enchaînements entre failles, validation
@@ -20,7 +20,7 @@ humaine des re-tests.
 cd lab
 docker compose up -d --build
 docker compose ps
-# … mission INOVA …
+# … mission SafePent IA …
 docker compose down
 ```
 Premier lancement : quelques minutes (téléchargement des images, ~2 Go).
@@ -42,7 +42,7 @@ python -m inova.main eval-detection
 - **rappel** : failles attendues trouvées / failles attendues ;
 - **précision** : constats justes / constats annoncés, en fourchette tant que des constats restent
   « à qualifier » (ajoute-les dans `aussi_valides` ou `faux_positifs` après vérification manuelle).
-Les doublons signalés par INOVA ne comptent qu'une fois. Le résultat est aussi écrit dans
+Les doublons signalés par SafePent IA ne comptent qu'une fois. Le résultat est aussi écrit dans
 `runs/<mission>/detection.json`.
 
 ## Élargir la détection (réglages de `config/settings.yaml`, section `tools`)

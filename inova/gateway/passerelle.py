@@ -265,7 +265,7 @@ class Passerelle:
         return sorted(set(leaks))
 
     # ------------------------------------------------------------------
-    # API utilisée par le reste d'INOVA
+    # API utilisée par le reste de SafePent IA
     # ------------------------------------------------------------------
     def to_safe_prompt(self, text: str) -> tuple[SafePrompt | None, MaskResult]:
         result = self.mask(text)

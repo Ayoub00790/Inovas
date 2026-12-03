@@ -136,6 +136,18 @@ def ssvc_section(findings) -> list[str]:
     return L
 
 
+def _vault_line(ctx: Context) -> list[str]:
+    """Sort de la table de correspondance (jeton -> vraie valeur) de cette mission."""
+    vi = ctx.vault_info
+    if not vi:
+        return ["", "Table de correspondance : aucune (rien n'est parti au cloud)."]
+    days = vi["retention_days"]
+    fate = ("**détruite à la fin de la mission** (fichier écrasé puis supprimé)" if days <= 0
+            else f"**conservée chiffrée {days:g} jour(s)**, puis purgée automatiquement")
+    return ["", f"Table de correspondance : propre à cette mission, chiffrée sur le poste (Fernet), {fate}. "
+                "Réglage : `gateway.vault_retention_days`."]
+
+
 def _fmt_cost(v, calls: int = 1) -> str:
     if not calls:
         return "0 $ (aucun appel)"
@@ -203,6 +215,7 @@ def run(ctx: Context) -> None:
          f"replis locaux (fail-closed) : {count('fail_closed')} · cloud indisponible (repli local) : "
          f"{count('cloud_indisponible')}. Contrôle de l'outbox : "
          f"**{'aucune valeur sensible sortie' if oc['ok'] else str(len(oc['leaks'])) + ' fuite(s) détectée(s)'}**.",
+         *_vault_line(ctx),
          "", "## 4. Sécurité de la mission",
          f"- Instructions piégées venues de la cible, neutralisées : {injections}",
          f"- Actions proposées par l'IA et signalées (jamais exécutées) : {count('action_signalee')}",

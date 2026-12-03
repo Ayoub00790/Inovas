@@ -2,7 +2,7 @@
 """Phase 6 — Preuves : indexer et sceller chaque élément.
 
 - chaque fichier de preuve reçoit son empreinte SHA-256 (le moindre octet modifié la change) ;
-- l'index entier est scellé par un HMAC-SHA256 calculé avec la clé d'INOVA : sans la clé,
+- l'index entier est scellé par un HMAC-SHA256 calculé avec la clé de SafePent IA : sans la clé,
   impossible de modifier une preuve ET de recalculer son empreinte sans que cela se voie.
 Vérification : python -m inova.main verify
 """

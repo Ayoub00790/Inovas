@@ -36,4 +36,5 @@ class Context:
     recon_summary: str = ""
     executive_summary: str = ""
     outbox_check: dict = field(default_factory=dict)
+    vault_info: dict = field(default_factory=dict)   # sort de la table de correspondance
     started_at: str = ""

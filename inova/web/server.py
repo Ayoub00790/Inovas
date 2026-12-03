@@ -102,7 +102,7 @@ def serve(port: int = 8000, open_browser: bool = True) -> None:
     threading.Thread(target=api.passerelle, daemon=True).start()
     httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(api, port))
     url = f"http://127.0.0.1:{port}"
-    print(f"\n  INOVA — interface locale : {url}\n  (Ctrl+C pour arrêter)\n")
+    print(f"\n  SafePent IA — interface locale : {url}\n  (Ctrl+C pour arrêter)\n")
     if open_browser:
         import webbrowser
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()

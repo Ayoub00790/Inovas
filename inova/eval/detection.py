@@ -13,7 +13,7 @@ est faux. Les autres sont « à qualifier » : la précision est donnée en
 fourchette (borne basse : ils sont tous faux ; borne haute : ils sont tous justes)
 jusqu'à ce que le pentesteur les ajoute au fichier.
 
-Les doublons signalés par INOVA ne comptent qu'une fois.
+Les doublons signalés par SafePent IA ne comptent qu'une fois.
 """
 from __future__ import annotations
 
@@ -105,7 +105,7 @@ def pct(x: float | None) -> str:
 
 
 def print_report(res: dict) -> None:
-    print(f"\nINOVA — mesure de la détection  ({res['mission']})\n")
+    print(f"\nSafePent IA — mesure de la détection  ({res['mission']})\n")
     for a in res["attendues"]:
         mark = "✓" if a["trouvee"] else "✗"
         print(f"  {mark} port {a['port']:<5} {a['nom']:<45} {', '.join(a['constats']) or 'non trouvée'}")

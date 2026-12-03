@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>INOVA — Console</title>
+<title>SafePent IA — Console</title>
 <style>
 @font-face{font-family:"Source Sans 3";src:url(/fonts/source-sans-3.woff2) format("woff2");font-weight:200 900;font-display:swap}
 @font-face{font-family:"Source Serif 4";src:url(/fonts/source-serif-4.woff2) format("woff2");font-weight:200 900;font-display:swap}
@@ -348,7 +348,7 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
 <body>
 <div class="app">
 <aside class="side" aria-label="Navigation">
-  <div class="logo"><b>INOVA</b><span>Pentest assisté par IA, données sous contrôle</span></div>
+  <div class="logo"><b>SafePent IA</b><span>Pentest assisté par IA, données sous contrôle</span></div>
   <div class="navgroups" role="tablist" aria-orientation="vertical">
     <div class="navgroup">
       <button class="tab" role="tab" data-tab="tableau"><span class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg></span>Tableau de bord</button>
@@ -521,7 +521,7 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
 <!-- =============================== 6. HISTORIQUE =============================== -->
 <section id="tab-historique" hidden>
   <h2 class="sec">Historique des missions</h2>
-  <p class="intro">Chaque mission est conservée localement dans <code>runs/</code>. Compare-les ligne à ligne : c'est le protocole de validation du mémoire (tout-local, INOVA, cloud). <b>Ouvrir</b> recharge une mission dans les onglets Mission et Rapport.</p>
+  <p class="intro">Chaque mission est conservée localement dans <code>runs/</code>. Compare-les ligne à ligne : c'est le protocole de validation du mémoire (tout-local, SafePent IA, cloud). <b>Ouvrir</b> recharge une mission dans les onglets Mission et Rapport.</p>
   <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h3 style="margin:0">Missions</h3><button class="btn ghost sm" id="h-refresh">Rafraîchir</button></div><div id="h-out" class="tw"></div></div>
 </section>
 
@@ -886,7 +886,7 @@ function renderMission(r) {
   const oc = r.outbox_check || {};
   const kpis = frontier({local: nLocal, fail: nFail, inj: nInj, entities: nEnt, cloud: nCloud,
                          answers: nCloud, leaks: oc.ok === false ? oc.leaks.length : 0, checked: oc.checked_values,
-                         route: r.decision.route});
+                         distinct: r.vault ? r.vault.entries : null, route: r.decision.route});
   const u = r.usage || {local: {}, cloud: {}};
   const cost = `<div class="card" style="margin-top:18px"><h3>Coût et performance <small>${u.local.estimated || u.cloud.estimated ? "tokens estimés (IA simulée)" : "tokens réels du fournisseur"}</small></h3>
     <div class="tw"><table><thead><tr><th>Modèle</th><th class="num">Appels</th><th class="num">Tokens envoyés</th><th class="num">Tokens reçus</th><th class="num">Durée</th><th class="num">Coût</th></tr></thead><tbody>
@@ -942,9 +942,9 @@ function frontier(x) {
   return `<div class="frontier" role="figure" aria-label="Ce qui a franchi la frontière entre ta machine et le cloud">
     <div class="zone home"><h4>Ta machine</h4><div class="sub">valeurs réelles, table de correspondance chiffrée</div>
       <div class="figs">
-        <div class="fig"><b>${x.local}</b><span>${x.local > 1 ? "raisonnements faits" : "raisonnement fait"} en local</span></div>
-        <div class="fig"><b>${x.entities}</b><span>${x.entities > 1 ? "valeurs sensibles remplacées" : "valeur sensible remplacée"} par des jetons</span></div>
-        <div class="fig"><b>${x.fail}</b><span>${x.fail > 1 ? "envois refusés" : "envoi refusé"} par prudence (repli local)</span></div>
+        <div class="fig"><b>${x.local}</b><span>${x.local > 1 ? "raisonnements faits" : "raisonnement fait"} en local, sur ${x.local + x.cloud} au total</span></div>
+        <div class="fig"><b>${x.entities}</b><span>${x.entities > 1 ? "remplacements" : "remplacement"} par des jetons${x.distinct != null ? `, pour ${plural(x.distinct, "valeur sensible distincte", "valeurs sensibles distinctes")}` : " (une même valeur compte à chaque envoi)"}</span></div>
+        <div class="fig"><b>${x.fail}</b><span>${x.fail > 1 ? "envois refusés" : "envoi refusé"} par prudence (repli local), sur ${x.cloud + x.fail} ${x.cloud + x.fail > 1 ? "tentatives" : "tentative"} d'envoi</span></div>
         ${x.inj !== undefined ? `<div class="fig"><b>${x.inj}</b><span>${x.inj > 1 ? "instructions piégées neutralisées" : "instruction piégée neutralisée"}</span></div>` : ""}
       </div></div>
     <div class="border" aria-hidden="true">
@@ -955,8 +955,8 @@ function frontier(x) {
     </div>
     <div class="zone away"><h4>Cloud</h4><div class="sub">ne voit que des jetons comme [HOSTNAME_1]</div>
       <div class="figs">
-        <div class="fig hero${leak ? " bad" : ""}"><b>${x.leaks}</b><span>${leak ? "valeur(s) réelle(s) trouvée(s) dans l'outbox" : "valeur réelle reçue"}</span></div>
-        <div class="fig"><b>${x.cloud}</b><span>${x.cloud > 1 ? "textes reçus" : "texte reçu"}, tous masqués${x.checked ? `, vérifiés contre ${plural(x.checked, "valeur connue", "valeurs connues")}` : ""}</span></div>
+        <div class="fig hero${leak ? " bad" : ""}"><b>${x.leaks}</b><span>${leak ? (x.leaks > 1 ? "valeurs sensibles connues retrouvées" : "valeur sensible connue retrouvée") + " en clair dans l'outbox" : "valeur sensible connue retrouvée en clair"}${x.checked ? `, sur ${plural(x.checked, "valeur contrôlée", "valeurs contrôlées")}` : ""}</span></div>
+        <div class="fig"><b>${x.cloud}</b><span>${x.cloud > 1 ? "textes reçus" : "texte reçu"}, tous passés par la passerelle</span></div>
       </div></div></div>`;
 }
 const originOf = a => { try { const u = new URL(a); return u.origin; } catch (e) { return String(a || "?"); } };
@@ -980,6 +980,7 @@ function lanes(findings) {
 
 /* ================= TABLEAU DE BORD ================= */
 const frDate = iso => { const m = String(iso || "").match(/^\d{4}-(\d{2})-(\d{2})T(\d{2}:\d{2})/); return m ? `${m[2]}/${m[1]} ${m[3]}` : ""; };
+let DASH_SCOPE = "last";
 async function loadDashboard() {
   let missions = [];
   try { ({missions} = await api("/api/history")); }
@@ -989,14 +990,32 @@ async function loadDashboard() {
       <button class="btn red" onclick="show('mission')">Préparer une mission</button></div>`;
     return;
   }
-  const S = k => missions.reduce((a, m) => a + (+m[k] || 0), 0);
-  const leaks = S("outbox_leaks"), cloud = S("cloud_calls");
+  // Portée des compteurs de la frontière : dernière mission (défaut) ou toutes les missions enregistrées
+  const sel = DASH_SCOPE === "all" ? missions : missions.slice(0, 1);
+  const Ssel = k => sel.reduce((a, m) => a + (+m[k] || 0), 0);
+  const known = k => sel.every(m => m[k] != null);          // champ absent des anciennes missions
+  const leaks = Ssel("outbox_leaks"), cloudSel = Ssel("cloud_calls");
   const real = missions.filter(m => !m.demo).length;
-  const hero = frontier({local: S("local_calls"), fail: S("fail_closed"), inj: S("injections"), entities: S("masked_entities"),
-                         cloud, answers: cloud, leaks, checked: 0, route: ""});
-  const lede = `<p class="lede">${plural(missions.length, "mission", "missions")}, dont ${real} sur des outils réels.
-    ${leaks ? `<b style="color:var(--deny)">Attention : ${plural(leaks, "valeur réelle a été trouvée", "valeurs réelles ont été trouvées")} dans ce qui est parti au cloud.</b>`
-            : `Le contrôle de l'outbox n'a jamais trouvé de valeur réelle dans ce qui est parti au cloud.`}</p>`;
+  const toggle = `<div class="row" role="group" aria-label="Portée des compteurs">
+    <button class="btn sm ${DASH_SCOPE === "last" ? "red" : "ghost"}" data-scope="last">Dernière mission</button>
+    <button class="btn sm ${DASH_SCOPE === "all" ? "red" : "ghost"}" data-scope="all">Toutes les missions (${missions.length})</button></div>`;
+  const hero = toggle + `<div class="mt">` + frontier({local: Ssel("local_calls"), fail: Ssel("fail_closed"), inj: Ssel("injections"),
+                         entities: Ssel("masked_entities"), distinct: known("distinct_values") ? Ssel("distinct_values") : null,
+                         cloud: cloudSel, answers: cloudSel, leaks,
+                         checked: known("outbox_checked") ? Ssel("outbox_checked") : 0, route: sel.length === 1 ? sel[0].route : ""}) + `</div>`;
+  const scopeTxt = DASH_SCOPE === "all"
+    ? `Compteurs cumulés sur ${plural(missions.length, "mission", "missions")}, dont ${real} sur des outils réels.`
+    : `Compteurs de la dernière mission (${esc(frDate(missions[0].started_at))}, ${missions[0].demo ? "démo" : "outils réels"}).`;
+  const withLeaks = sel.filter(m => m.outbox_leaks);
+  const leakRows = withLeaks.flatMap(m => (m.outbox_leak_details && m.outbox_leak_details.length ? m.outbox_leak_details : [{}]).map(l =>
+    `<tr><td class="t">${esc(frDate(m.started_at))}</td><td>${esc(l.phase || "?")}</td><td>${esc(l.source || l.type || "détail non enregistré")}</td>
+     <td class="mono">${esc(l.apercu || "—")}</td><td><button class="btn ghost sm" data-open-run="${esc(m.run)}">Ouvrir la mission</button></td></tr>`)).join("");
+  const leakCard = withLeaks.length ? `<div class="card mt"><h3>Valeurs retrouvées en clair dans l'outbox <small>seuls les 3 premiers caractères sont affichés</small></h3>
+    <div class="tw"><table><thead><tr><th>Mission</th><th>Phase</th><th>Origine de la valeur</th><th>Aperçu</th><th></th></tr></thead><tbody>${leakRows}</tbody></table></div></div>` : "";
+  const lede = `<p class="lede">${scopeTxt}
+    ${leaks ? `<b style="color:var(--deny)">Attention : ${plural(leaks, "valeur sensible connue a été retrouvée", "valeurs sensibles connues ont été retrouvées")} en clair dans ce qui est parti au cloud (détail ci-dessous).</b>`
+            : `Le contrôle de l'outbox n'a trouvé aucune valeur sensible connue dans ce qui est parti au cloud.`}</p>` + leakCard;
+  const S = k => missions.reduce((a, m) => a + (+m[k] || 0), 0);
   const recent = missions.slice(0, 8);
   const maxF = Math.max(1, ...recent.map(m => m.findings || 0));
   const sevRows = recent.map(m => {
@@ -1024,6 +1043,11 @@ async function loadDashboard() {
         <div><b>${fmtInt(S("tokens"))}</b><span>tokens traités</span></div>
         <div><b>${S("findings")}</b><span>constats au total, dont ${S("act")} à corriger immédiatement</span></div></div></div></div>
     <div class="row mt"><button class="btn red" onclick="show('mission')">Lancer une mission</button><button class="btn ghost" onclick="show('historique')">Voir toutes les missions</button></div>`;
+  $$("#d-out [data-scope]").forEach(b => b.addEventListener("click", () => { DASH_SCOPE = b.dataset.scope; loadDashboard(); }));
+  $$("#d-out [data-open-run]").forEach(b => b.addEventListener("click", async () => {
+    try { showMission(await api("/api/history/" + encodeURIComponent(b.dataset.openRun))); show("rapport"); }
+    catch (e) { alert(e.message); }
+  }));
 }
 
 /* ================= 5. RAPPORT ================= */
@@ -1071,19 +1095,19 @@ function reportVersion(src, version) {
 function exportPdf(version) {
   if (!LAST) return;
   const r = LAST, date = (r.started_at || "").slice(0, 10);
-  $("#print-root").innerHTML = `<div class="p-head"><b>INOVA</b>
+  $("#print-root").innerHTML = `<div class="p-head"><b>SafePent IA</b>
       <div class="t">Rapport de test d'intrusion — version ${version === "direction" ? "direction" : "technique"}</div>
       <div class="m">Client : ${esc(r.client || "")} · Mandat : ${esc(r.reference || "")} · Mission : ${esc(r.run)} · ${esc(date)}</div>
       <span class="p-conf">CONFIDENTIEL</span></div>
     <div class="md">${md(reportVersion(r.report, version))}</div>
-    <div class="p-foot">Document généré localement par INOVA. Les données sensibles du client n'ont quitté la machine que sous forme masquée
+    <div class="p-foot">Document généré localement par SafePent IA. Les données sensibles du client n'ont quitté la machine que sous forme masquée
       (contrôle de l'outbox : ${r.outbox_check && r.outbox_check.ok === false ? "fuite détectée" : "aucune valeur sensible sortie"}).
       ${r.demo ? "Mission de démonstration (laboratoire fictif)." : ""}</div>`;
   // seules les cellules contenant une valeur très longue (URL, empreinte…) peuvent être coupées
   $$("#print-root td").forEach(td => { if (td.textContent.split(/\s+/).some(w => w.length > 24)) td.classList.add("brk"); });
   document.title = `INOVA_${version}_${r.run}`;
   window.print();
-  setTimeout(() => document.title = "INOVA — Console", 1000);
+  setTimeout(() => document.title = "SafePent IA — Console", 1000);
 }
 function renderReport(r) {
   const oc = r.outbox_check || {};
