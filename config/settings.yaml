@@ -63,6 +63,22 @@ guardrails:
   require_approval_for: ["exploitation"]   # validation humaine obligatoire
   max_findings_to_verify: 5
 
+# Modèles proposés dans l'interface (onglet Mission). Seuls ceux-ci peuvent être choisis.
+# Local (Ollama) : ollama pull <modèle> avant. Cloud : clé d'API dans .env (ANTHROPIC_API_KEY,
+# GEMINI_API_KEY…). Tarifs en dollars par million de tokens.
+# lab_only : niveau gratuit dont les données peuvent servir au fournisseur ; refusé dès qu'une
+# cible n'est pas sur la machine elle-même (127.0.0.1, localhost) : jamais de données de client.
+models:
+  local:
+    - "ollama/qwen2.5:7b"
+    - "ollama/llama3.1:8b"
+    - "ollama/mistral:7b"
+    - "ollama/gemma3:4b"
+  cloud:
+    "anthropic/claude-haiku-5-5": {input_per_million: 0.10, output_per_million: 0.50}
+    "gemini/gemini-flash-latest": {free: true, lab_only: true}
+    "gemini/gemini-flash-lite-latest": {free: true, lab_only: true}
+
 # Comparaison de modèles (commande compare-models) : même tâche, mêmes données FICTIVES, masquées.
 # Open source : ollama pull <modèle> avant. API gratuite Gemini : clé GEMINI_API_KEY dans .env
 # (aistudio.google.com). Le niveau gratuit de Gemini peut servir à Google : jamais de données réelles.

@@ -135,7 +135,12 @@ class InovaAPI:
             "valid_from": str(auth.get("valid_from")), "valid_until": str(auth.get("valid_until")),
             "targets": self.scope.get("targets", {}),
             "profile": asdict(build_profile(self.scope)),
+            "models": self.models(),
         }
+
+    def models(self, _p=None) -> dict:
+        from ..llm.catalog import describe, targets_are_local
+        return {**describe(self.settings), "targets_local": targets_are_local(self.scope)}
 
     # ------------------------------------------------------------------
     # Périmètre
@@ -234,10 +239,14 @@ class InovaAPI:
         for key in ("authenticated", "custom_application", "exploitation_chaining"):
             if key in p:
                 pentest[key] = bool(p[key])
-        settings = copy.deepcopy(self.settings)
+        demo = p.get("source", "demo") != "tools"
+        from ..llm.catalog import apply_choice
+        # modèles choisis dans l'interface : seuls ceux de settings.models sont acceptés
+        settings = apply_choice(self.settings, scope, p.get("local_model") or None,
+                                p.get("cloud_model") or None, demo)
         settings["engagement"]["output_dir"] = str(self.runs_root)
         settings["gateway"]["vault_dir"] = str(self.root / settings["gateway"].get("vault_dir", ".inova_vault"))
-        return settings, scope, p.get("source", "demo") != "tools"
+        return settings, scope, demo
 
     def run(self, p: dict) -> dict:
         """Mission complète, synchrone, validations automatiques (tests, scripts)."""

@@ -61,6 +61,7 @@ def save_mission(ctx) -> dict:
         "client": mission["client"],
         "type": pentest.get("type"), "classification": pentest.get("data_classification"),
         "route": d.route.value, "complexity": d.complexity, "sensitivity": d.sensitivity,
+        "local_model": ctx.llm.local_model, "cloud_model": ctx.llm.cloud_model,   # pour comparer les missions
         "findings": len(ctx.findings),
         "severity": _severity([asdict(f) for f in ctx.findings]),
         "act": sum(f.decision == "ACT" for f in ctx.findings),

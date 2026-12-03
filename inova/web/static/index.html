@@ -238,8 +238,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .lock{font-size:13px;color:var(--muted);margin:8px 0 0}
 
 /* ================= Mission : frise des phases ================= */
-.launch{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto auto;gap:14px;align-items:end}
-@media (max-width:1100px){.launch{grid-template-columns:1fr 1fr}}
+.launch{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;align-items:end}
 .rail{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));position:relative;margin:30px 0 26px}
 .rail .base,.rail .prog{position:absolute;top:17px;height:2px;left:calc(100% / 14)}
 .rail .base{right:calc(100% / 14);background:var(--line)}
@@ -500,10 +499,13 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
         <select id="x-class"><option value="">Selon le périmètre</option><option value="interne">Interne</option><option value="confidentiel">Confidentiel</option><option value="secret">Secret</option></select></div>
       <div><label class="f" for="x-type" style="margin-top:0">Type de pentest</label>
         <select id="x-type"><option value="">Selon le périmètre</option><option value="web_boite_grise">Web — boîte grise</option><option value="web_boite_noire">Web — boîte noire</option><option value="api">API</option><option value="multi_applications">Plusieurs applications</option></select></div>
+      <div><label class="f" for="x-local" style="margin-top:0">Modèle local</label><select id="x-local"></select></div>
+      <div><label class="f" for="x-cloud" style="margin-top:0">Modèle cloud</label><select id="x-cloud"></select></div>
       <div><label class="check" style="margin-bottom:10px"><input type="checkbox" id="x-human" checked> Validation humaine</label>
         <div class="hint" id="x-human-hint">Désactivable en démo uniquement.</div></div>
       <div><button class="btn red" id="x-go" style="width:100%">Lancer la mission</button></div>
     </div>
+    <p class="hint" id="x-model-note"></p>
     <p class="hint" id="x-note"></p>
   </div>
   <div class="rail" id="x-steps"></div>
@@ -627,7 +629,42 @@ async function loadInfo() {
     ? "Outils réels : tools.dry_run est à true dans settings.yaml, les commandes seront seulement affichées (aucun résultat)."
     : "Outils réels : nmap et nuclei seront lancés sur les cibles du périmètre.";
   setProfile(INFO.profile);
+  fillModels(INFO.models);
 }
+
+/* Choix des modèles (onglet Mission) : seuls ceux de settings.models sont proposés */
+const usd = v => String(v).replace(".", ",");
+function fillModels(M) {
+  if (!M) return;
+  const keepL = $("#x-local").value, keepC = $("#x-cloud").value;
+  const short = id => id.split("/").pop();
+  $("#x-local").innerHTML = M.local.map(m => {
+    const off = m.installed === false;
+    return `<option value="${esc(m.id)}"${off ? " disabled" : ""}>${esc(short(m.id))}${
+      m.installed === true ? " (installé)" : off ? ` (non installé : ollama pull ${esc(short(m.id))})` : ""}</option>`;
+  }).join("");
+  $("#x-cloud").innerHTML = M.cloud.map(m => {
+    const off = !m.key_ok || (m.lab_only && !M.targets_local);
+    const price = m.free ? "gratuit, labo uniquement" : m.input_per_million != null ? `${usd(m.input_per_million)} / ${usd(m.output_per_million)} $ par M tokens` : "tarif non renseigné";
+    const why = !m.key_ok ? ` : clé ${m.key_var} absente du .env` : m.lab_only && !M.targets_local ? " : cibles hors laboratoire" : "";
+    return `<option value="${esc(m.id)}"${off ? " disabled" : ""}>${esc(short(m.id))} (${price})${esc(why)}</option>`;
+  }).join("");
+  const pick = (sel, keep, def) => { const ok = v => v && [...sel.options].some(o => o.value === v && !o.disabled);
+    sel.value = ok(keep) ? keep : ok(def) ? def : ([...sel.options].find(o => !o.disabled) || {}).value || ""; };
+  pick($("#x-local"), keepL, M.default_local); pick($("#x-cloud"), keepC, M.default_cloud);
+  syncModelNote();
+}
+function syncModelNote() {
+  const M = INFO && INFO.models; if (!M) return;
+  const c = M.cloud.find(m => m.id === $("#x-cloud").value) || {};
+  const sim = [M.local_mode !== "live" && "local", M.cloud_mode !== "live" && "cloud"].filter(Boolean);
+  $("#x-model-note").innerHTML = [
+    sim.length ? `IA ${sim.join(" et ")} simulée (mode <code>mock</code> dans settings.yaml) : le nom du modèle choisi est enregistré, mais les réponses sont simulées.` : "",
+    "Le modèle cloud ne sert que si l'aiguilleur choisit la route CLOUD ; sinon tout reste sur le modèle local.",
+    c.lab_only ? `<b>${esc(c.id.split("/").pop())}</b> : niveau gratuit, les données peuvent servir au fournisseur. Réservé au laboratoire (cibles sur cette machine), jamais de données de client.` : "",
+  ].filter(Boolean).join(" ");
+}
+$("#x-cloud").addEventListener("change", syncModelNote);
 
 /* ================= 1. PÉRIMÈTRE ================= */
 const lines = v => v.split("\n").map(x => x.trim()).filter(Boolean);
@@ -871,6 +908,8 @@ $("#x-go").addEventListener("click", async () => {
   const params = {source: $("#x-source").value, interactive: $("#x-human").checked || $("#x-source").value === "tools"};
   if ($("#x-class").value) params.data_classification = $("#x-class").value;
   if ($("#x-type").value) params.type = $("#x-type").value;
+  if ($("#x-local").value) params.local_model = $("#x-local").value;
+  if ($("#x-cloud").value) params.cloud_model = $("#x-cloud").value;
   try { await api("/api/mission/start", params); followMission(); }
   catch (e) { $("#x-out").innerHTML = `<div class="err">${esc(e.message)}</div>`; renderSteps(); }
 });
@@ -1142,11 +1181,13 @@ async function loadHistory() {
   try {
     const {missions} = await api("/api/history");
     if (!missions.length) { $("#h-out").innerHTML = `<p class="empty">Aucune mission pour l'instant.</p>`; return; }
-    $("#h-out").innerHTML = `<table><thead><tr><th>Date</th><th>Données</th><th>Classification</th><th>Route</th><th class="num">Constats</th>
+    const mshort = m => esc(String(m || "—").split("/").pop());
+    $("#h-out").innerHTML = `<table><thead><tr><th>Date</th><th>Données</th><th>Classification</th><th>Route</th><th>Modèles (local / cloud)</th><th class="num">Constats</th>
       <th class="num">ACT / ATTEND</th><th class="num">Cloud</th><th class="num">Replis</th><th class="num">Pièges</th><th class="num">Entités masquées</th>
       <th class="num">Tokens</th><th class="num">Durée</th><th>Outbox</th><th></th></tr></thead><tbody>${
       missions.map(m => `<tr><td class="t">${esc(m.started_at.replace("T", " ").slice(0, 16))}</td><td>${m.demo ? "démo" : "réelles"}</td>
         <td>${esc(m.classification || "")}</td><td><span class="r-badge rb-${esc(m.route)}">${esc(m.route)}</span></td>
+        <td class="mono">${mshort(m.local_model)} / ${m.route === "CLOUD" ? mshort(m.cloud_model) : "—"}</td>
         <td class="num">${m.findings}</td><td class="num">${m.act} / ${m.attend}</td><td class="num">${m.cloud_calls}</td>
         <td class="num">${m.fail_closed}</td><td class="num">${m.injections}</td><td class="num">${m.masked_entities}</td>
         <td class="num">${fmtInt(m.tokens)}</td><td class="num">${m.duration_s} s</td>

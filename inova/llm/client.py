@@ -61,6 +61,7 @@ class LLMClient:
         p = settings.get("pricing", {})
         self.price_in = float(p.get("cloud_input_per_million", 0) or 0)
         self.price_out = float(p.get("cloud_output_per_million", 0) or 0)
+        self.free = bool(p.get("free"))                      # niveau gratuit : coût 0 $, pas « non renseigné »
         self.usage_log = usage_log
         self.budget = budget
         self.calls: list[dict] = []
@@ -132,7 +133,9 @@ class LLMClient:
             pt, ct, estimated = estimate_tokens(system + user), estimate_tokens(content), True
 
         cost = None
-        if target == "cloud" and (self.price_in or self.price_out):
+        if target == "cloud" and self.free:
+            cost = 0.0
+        elif target == "cloud" and (self.price_in or self.price_out):
             cost = round((pt * self.price_in + ct * self.price_out) / 1_000_000, 6)
         record = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "phase": phase, "target": target,
                   "model": model, "mode": mode, "prompt_tokens": pt, "completion_tokens": ct,
