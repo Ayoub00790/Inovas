@@ -23,12 +23,40 @@ def _key_var(model: str) -> str | None:
     return API_KEY_VARS.get(model.split("/", 1)[0])
 
 
+def _keys_report(loaded: list[str], settings: dict) -> list[str]:
+    """Indique, par NOM seulement, quelles clés d'API sont disponibles et d'où elles viennent."""
+    from .core.config import ROOT
+    lines = []
+    env = ROOT / ".env"
+    if not env.exists():
+        lines.append(f"{INFO}fichier .env introuvable dans {ROOT}")
+        for twin in (".env.txt", "env.txt", ".env.example.txt"):
+            if (ROOT / twin).exists():
+                lines.append(f"{KO}trouvé « {twin} » : le Bloc-notes a ajouté .txt -> renomme-le en .env "
+                             f"(Rename-Item {twin} .env)")
+    wanted = {"llm.cloud_model": settings.get("llm", {}).get("cloud_model", "")}
+    for m in settings.get("compare_models", []) or []:
+        wanted.setdefault(m, m)
+    vars_needed = sorted({v for m in wanted.values() if (v := _key_var(str(m)))})
+    for var in vars_needed:
+        if var in loaded:
+            lines.append(f"{OK}{var} : lue dans .env")
+        elif os.environ.get(var):
+            lines.append(f"{OK}{var} : déjà définie dans les variables d'environnement Windows "
+                         "(elle passe avant .env)")
+        else:
+            lines.append(f"{INFO}{var} : absente -> les modèles qui en ont besoin seront « non testés »")
+    return lines
+
+
 def run(settings_path: str, scope_path: str) -> int:
     loaded = load_dotenv()
     settings, scope = load_yaml(settings_path), load_yaml(scope_path)
     llm = LLMClient(settings)
     problems = 0
-    print(f"\nINOVA — diagnostic\n{INFO}.env : {', '.join(loaded) if loaded else 'aucune variable chargée'}")
+    print("\nINOVA — diagnostic")
+    for line in _keys_report(loaded, settings):
+        print(line)
     print(f"{INFO}SLM local : {llm.local_model} (mode {llm.local_mode})")
     print(f"{INFO}LLM cloud : {llm.cloud_model} (mode {llm.cloud_mode})")
 
