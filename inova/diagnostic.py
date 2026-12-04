@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import importlib.util
 import os
-import tempfile
 
 from .core.config import load_dotenv, load_yaml
 from .llm.client import API_KEY_VARS, LLMClient
@@ -55,7 +54,7 @@ def run(settings_path: str, scope_path: str) -> int:
     try:
         from .gateway.passerelle import Passerelle
         from .gateway.vault import Vault
-        pas = Passerelle(settings, scope, Vault(tempfile.mkdtemp(), "diagnostic"),
+        pas = Passerelle(settings, scope, Vault(None, "diagnostic"),
                          settings["engagement"].get("language", "fr"))
         safe, res = pas.to_safe_prompt(TEST_TEXT)
         print(f"{OK}modèles spaCy : {pas.models} · {res.nb_entities} entité(s) masquée(s)")
@@ -97,6 +96,17 @@ def run(settings_path: str, scope_path: str) -> int:
         sec = settings.get("security", {})
         print(f"{OK if sec.get('encrypt_missions', True) else INFO}missions chiffrées : "
               f"{'oui' if sec.get('encrypt_missions', True) else 'non (security.encrypt_missions)'}")
+        days = float(sec.get("vault_retention_days", 0))
+        print(f"{OK}table de correspondance : un coffre par mission, "
+              + ("détruit dès le rapport écrit" if days <= 0 else f"conservé chiffré {days:g} jour(s) puis purgé"))
+        from pathlib import Path
+        from .core.config import ROOT
+        from .gateway.vault import legacy_vaults
+        vdir = Path(settings.get("gateway", {}).get("vault_dir", ".inova_vault"))
+        old = legacy_vaults(vdir if vdir.is_absolute() else ROOT / vdir)
+        if old:
+            print(f"{INFO}ancien(s) coffre(s) partagé(s) par toutes les missions : {', '.join(old)} — "
+                  "plus utilisé(s), à supprimer du dossier .inova_vault une fois les rapports livrés")
     except Exception as exc:
         problems += 1
         print(f"{KO}{type(exc).__name__} : {exc}")

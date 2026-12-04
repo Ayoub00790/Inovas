@@ -39,6 +39,12 @@ def _patterns() -> dict[str, list[Pattern]]:
         "HOSTNAME": [
             Pattern("fqdn", rf"\b(?:[a-z0-9](?:[a-z0-9-]{{0,61}}[a-z0-9])?\.)+{TLDS}\b", 0.75),
             Pattern("fqdn_defanged", rf"\b(?:[a-z0-9-]+\[\.\])+{TLDS}\b", 0.85),   # itération 2
+            # itération 3 : nom de machine Windows sans domaine (SRV-PAIE-01, DC01, WKS-FIN-023).
+            # Préfixes de nommage courants des parcs Windows, en majuscules, terminés par un numéro :
+            # « PHP-CGI » ou « CVE-2021-41773 » ne sont pas concernés.
+            Pattern("windows_host",
+                    r"\b(?-i:(?:SRV|SVR|DC|WKS|WS|PC|LPT|LAP|VM|HV|ESX|FS|NAS|EXCH|ADFS|RDS|CTX|PRN)"
+                    r"[A-Z]*(?:-[A-Z0-9]{2,12}){0,3}-?\d{1,4})\b", 0.80),
         ],
         "SECRET": [
             # itération 2 : clé=valeur généralisée (.env, JSON, YAML, properties) -> valeur seule
@@ -86,6 +92,15 @@ PHONE_CONTEXT = ["phone", "telephone", "téléphone", "tél", "tel", "mobile", "
                  "gsm", "fixe", "contacter", "joindre", "appeler", "numéro"]
 
 
+def _is_ip(value: str) -> bool:
+    import ipaddress
+    try:
+        ipaddress.ip_address(str(value))
+        return True
+    except ValueError:
+        return False
+
+
 def build_pentest_recognizers(languages: list[str], scope: dict) -> list[PatternRecognizer]:
     """Un jeu de détecteurs par langue + la deny-list du client."""
     recognizers: list = []
@@ -96,8 +111,12 @@ def build_pentest_recognizers(languages: list[str], scope: dict) -> list[Pattern
                 supported_language=lang, name=f"{entity}_{lang}"))
 
         # Deny-list : actifs, termes et NOM du client, masqués d'office (score 1.0)
+        # itération 3 : l'inventaire des machines du client (targets.hostnames) et les actifs
+        # déclarés pour la criticité sont masqués d'office, même sans domaine.
         deny = list(scope.get("sensitive_terms", []))
         deny += scope.get("targets", {}).get("domains", [])
+        deny += scope.get("targets", {}).get("hostnames", [])
+        deny += [h for h in scope.get("asset_criticality", {}) if not _is_ip(h)]
         deny.append(str(scope.get("authorization", {}).get("client", "")))
         deny = [d for d in dict.fromkeys(deny) if d and len(d) >= 3]
         if deny:

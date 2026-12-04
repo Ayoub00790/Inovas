@@ -8,7 +8,6 @@ réelles et la table de correspondance.
 from __future__ import annotations
 
 import copy
-import tempfile
 import threading
 import time
 import traceback
@@ -26,6 +25,7 @@ from ..router.aiguilleur import Aiguilleur
 from ..router.reasoner import SYSTEM
 
 MAX_TEXT = 20_000
+DEMO_IDLE_S = 15 * 60             # table de l'onglet Passerelle vidée après 15 min d'inactivité
 APPROVAL_TIMEOUT_S = 900          # sans réponse en 15 min : refus par défaut
 
 
@@ -104,6 +104,8 @@ class InovaAPI:
         self.runs_root = root / self.settings["engagement"].get("output_dir", "runs")
         self._load_scope()
         self._passerelle = None
+        self._passerelle_used = 0.0
+        self.demo_vault_resets = 0
         self._lock = threading.Lock()
         self.mission = MissionManager(self)
 
@@ -180,12 +182,19 @@ class InovaAPI:
     # 2) Passerelle
     # ------------------------------------------------------------------
     def passerelle(self):
+        """Table de démonstration : EN MÉMOIRE uniquement (rien sur le disque), vidée
+        automatiquement après DEMO_IDLE_S d'inactivité ou quand le périmètre change."""
+        now = time.time()
+        if self._passerelle is not None and now - self._passerelle_used > DEMO_IDLE_S:
+            self._passerelle = None
+            self.demo_vault_resets += 1
         if self._passerelle is None:
             from ..gateway.passerelle import Passerelle
             from ..gateway.vault import Vault
-            vault = Vault(tempfile.mkdtemp(prefix="inova_ui_"), "INTERFACE")
+            vault = Vault(None, "INTERFACE")
             self._passerelle = Passerelle(self.settings, self.scope, vault,
                                           self.settings["engagement"].get("language", "fr"))
+        self._passerelle_used = now
         return self._passerelle
 
     def reset_vault(self, _p=None) -> dict:
@@ -225,6 +234,44 @@ class InovaAPI:
         vault_dir = self.root / self.settings["gateway"].get("vault_dir", ".inova_vault")
         return get_key(vault_dir, self.settings.get("security", {}).get("key_store", "auto"))[0]
 
+    # ------------------------------------------------------------------
+    # Choix des modèles (uniquement parmi ceux installés ou configurés)
+    # ------------------------------------------------------------------
+    def models(self, _p=None) -> dict:
+        import os
+        import requests
+        from ..llm.client import API_KEY_VARS
+        llm = self.settings.get("llm", {})
+        local = []
+        try:
+            r = requests.get(llm.get("local_api_base", "http://localhost:11434").rstrip("/") + "/api/tags", timeout=2)
+            local = sorted("ollama/" + m["name"] for m in r.json().get("models", []))
+        except Exception:
+            pass
+        current_local = llm.get("local_model", "")
+        if current_local and current_local not in local:
+            local.insert(0, current_local)
+        cloud = [llm.get("cloud_model", "")] + [m for m in self.settings.get("compare_models", [])
+                                                if not str(m).startswith("ollama/")]
+        cloud = [m for m in dict.fromkeys(cloud) if m]
+        key_ok = {m: bool(os.environ.get(API_KEY_VARS.get(m.split("/", 1)[0], ""), "")) for m in cloud}
+        return {"local": local, "cloud": cloud, "cloud_key_ok": key_ok,
+                "default_local": current_local, "default_cloud": llm.get("cloud_model", ""),
+                "ollama_reachable": bool(local) and local != [current_local]}
+
+    def _chosen_models(self, p: dict) -> dict:
+        """Modèles demandés par l'interface, acceptés seulement s'ils figurent dans les listes."""
+        chosen = {}
+        want_local, want_cloud = p.get("local_model"), p.get("cloud_model")
+        if not want_local and not want_cloud:
+            return chosen
+        allowed = self.models()
+        if want_local and want_local in allowed["local"]:
+            chosen["local_model"] = want_local
+        if want_cloud and want_cloud in allowed["cloud"]:
+            chosen["cloud_model"] = want_cloud
+        return chosen
+
     def mission_inputs(self, p: dict) -> tuple[dict, dict, bool]:
         scope = copy.deepcopy(self.scope)
         pentest = scope.setdefault("pentest", {})
@@ -237,6 +284,7 @@ class InovaAPI:
         settings = copy.deepcopy(self.settings)
         settings["engagement"]["output_dir"] = str(self.runs_root)
         settings["gateway"]["vault_dir"] = str(self.root / settings["gateway"].get("vault_dir", ".inova_vault"))
+        settings["llm"].update(self._chosen_models(p))
         return settings, scope, p.get("source", "demo") != "tools"
 
     def run(self, p: dict) -> dict:

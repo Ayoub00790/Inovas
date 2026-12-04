@@ -143,3 +143,19 @@ def test_mission_reelle_force_la_validation(api, monkeypatch):
     monkeypatch.setattr(orch, "run_with", lambda *a, **k: captured.update(k) or (_ for _ in ()).throw(RuntimeError("stop")))
     api.mission._run({"source": "tools", "interactive": False})
     assert captured["auto_approve"] is False and captured["approver"] is not None
+
+
+def test_choix_des_modeles_limite_aux_listes(api):
+    """L'interface ne peut choisir qu'un modèle installé ou configuré."""
+    m = api.models()
+    assert m["default_local"] in m["local"] and m["default_cloud"] in m["cloud"]
+    settings, _, _ = api.mission_inputs({"local_model": m["local"][0], "cloud_model": "evil/model"})
+    assert settings["llm"]["local_model"] == m["local"][0]
+    assert settings["llm"]["cloud_model"] == m["default_cloud"]           # refusé : pas dans la liste
+
+
+def test_table_de_demo_videe_apres_inactivite(api, monkeypatch):
+    from inova.web import api as api_mod
+    first = api.passerelle()
+    api._passerelle_used -= api_mod.DEMO_IDLE_S + 1
+    assert api.passerelle() is not first and first.vault.path is None

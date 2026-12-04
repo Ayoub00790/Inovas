@@ -47,6 +47,9 @@ security:                     # protection de la base locale (coffre, missions, 
                               # keyring : exiger le coffre du système · file : fichier .key
                               # (priorité aux variables INOVA_VAULT_KEY puis INOVA_PASSPHRASE)
   encrypt_missions: true      # mission.json et summary.json chiffrés (.json.enc)
+  vault_retention_days: 0     # table de correspondance : 0 = détruite dès le rapport écrit
+                              # (option A, par défaut) ; N = conservée chiffrée N jours puis
+                              # purgée automatiquement (option B, si le client veut auditer)
 
 tools:
   dry_run: true               # true : affiche les commandes sans les exécuter

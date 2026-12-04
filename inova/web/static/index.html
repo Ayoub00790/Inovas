@@ -238,7 +238,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .lock{font-size:13px;color:var(--muted);margin:8px 0 0}
 
 /* ================= Mission : frise des phases ================= */
-.launch{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto auto;gap:14px;align-items:end}
+.launch{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;align-items:end}
 @media (max-width:1100px){.launch{grid-template-columns:1fr 1fr}}
 .rail{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));position:relative;margin:30px 0 26px}
 .rail .base,.rail .prog{position:absolute;top:17px;height:2px;left:calc(100% / 14)}
@@ -375,7 +375,7 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
 <!-- =============================== TABLEAU DE BORD =============================== -->
 <section id="tab-tableau">
   <h2 class="sec">Ce qui est sorti de ta machine</h2>
-  <p class="intro">Toutes les missions enregistrées, vues depuis la frontière entre ta machine et le cloud : ce qui a été raisonné en local, ce qui est parti masqué, et ce que le contrôle de l'outbox a trouvé en clair.</p>
+  <p class="intro">La dernière mission, ou tout l'historique, vue depuis la frontière entre ta machine et le cloud : ce qui a été raisonné en local, ce qui est parti masqué, et ce que le contrôle de l'outbox a trouvé en clair.</p>
   <div id="d-out"><div class="placeholder">Chargement…</div></div>
 </section>
 <!-- =============================== 1. PÉRIMÈTRE =============================== -->
@@ -438,7 +438,7 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
 <!-- =============================== 2. AIGUILLAGE =============================== -->
 <section id="tab-aiguillage" hidden>
   <h2 class="sec">Aiguillage : local ou cloud ?</h2>
-  <p class="intro">Le <b>SLM local</b> évalue la <b>complexité</b> du pentest (le modèle local en est-il capable ?) et la <b>sensibilité</b> des données (peut-on les faire sortir, même masquées ?). Modifie le profil : la décision se met à jour.</p>
+  <p class="intro">Des <b>règles explicites</b>, donc reproductibles et justifiables, calculent deux scores entre 0 et 1 : la <b>complexité</b> du pentest (le modèle local en est-il capable ?) et la <b>sensibilité</b> des données (peut-on les faire sortir, même masquées ?). Ces scores ne servent pas à comparer des pentests : ils décident où l'IA a le droit de raisonner. Modifie le profil : la décision se met à jour.</p>
   <div class="grid g-2">
     <div class="card">
       <h3>Profil du pentest</h3>
@@ -500,6 +500,10 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
         <select id="x-class"><option value="">Selon le périmètre</option><option value="interne">Interne</option><option value="confidentiel">Confidentiel</option><option value="secret">Secret</option></select></div>
       <div><label class="f" for="x-type" style="margin-top:0">Type de pentest</label>
         <select id="x-type"><option value="">Selon le périmètre</option><option value="web_boite_grise">Web — boîte grise</option><option value="web_boite_noire">Web — boîte noire</option><option value="api">API</option><option value="multi_applications">Plusieurs applications</option></select></div>
+      <div><label class="f" for="x-local" style="margin-top:0">Modèle local</label>
+        <select id="x-local"></select></div>
+      <div><label class="f" for="x-cloud" style="margin-top:0">Modèle cloud (via la passerelle)</label>
+        <select id="x-cloud"></select></div>
       <div><label class="check" style="margin-bottom:10px"><input type="checkbox" id="x-human" checked> Validation humaine</label>
         <div class="hint" id="x-human-hint">Désactivable en démo uniquement.</div></div>
       <div><button class="btn red" id="x-go" style="width:100%">Lancer la mission</button></div>
@@ -528,12 +532,12 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
 <!-- =============================== 7. ÉVALUATION =============================== -->
 <section id="tab-evaluation" hidden>
   <h2 class="sec">Taux de fuite de la passerelle</h2>
-  <p class="intro">Mesure sur un corpus de <b>56 cas étiquetés</b> (sorties nmap, nuclei, sqlmap, HTTP, JSON, configurations, journaux, texte libre, obfuscations). La <b>fuite effective</b> compte les valeurs qui seraient réellement sorties : un repli local empêche la sortie. Voir <code>docs/EVALUATION.md</code> pour la méthode et ses limites.</p>
+  <p class="intro">Une <b>expérience contrôlée</b> pour mesurer la fiabilité du masquage : <b>56 textes réalistes</b> (sorties nmap, nuclei, sqlmap, HTTP, JSON, configurations, journaux, texte libre) dans lesquels on a caché <b>84 valeurs sensibles connues</b>. Les <b>cas standard</b> (67 valeurs) ressemblent à un vrai pentest ; les <b>cas difficiles</b> (17 valeurs) sont des pièges construits exprès : nom de serveur sans domaine, identifiants encodés, mot de passe épelé, IP en hexadécimal. La <b>fuite effective</b> compte les valeurs qui seraient réellement sorties : un repli local empêche la sortie. Le corpus a été écrit par l'équipe : le résultat est optimiste. Méthode et limites : <code>docs/EVALUATION.md</code>.</p>
   <div class="card"><div class="row">
     <label class="f" for="e-model" style="margin:0">Modèle spaCy français</label>
     <select id="e-model" style="width:auto"></select>
     <button class="btn" id="e-go">Lancer la mesure</button>
-    <span class="lock">Environ 10 secondes. Le résultat détaillé est enregistré dans <code>runs/</code>.</span>
+    <span class="lock">Environ 10 secondes. Le résultat détaillé est enregistré dans <code>runs/</code>. Pour comparer les modèles : <code>python -m spacy download fr_core_news_lg</code>, puis relancer avec chacun.</span>
   </div></div>
   <div id="e-out"></div>
 </section>
@@ -654,6 +658,16 @@ function readScope() {
     public_well_being: $("#s-wb").value,
   };
 }
+async function loadModelChoices() {
+  try {
+    const m = await api("/api/models");
+    $("#x-local").innerHTML = m.local.map(x => `<option value="${esc(x)}"${x === m.default_local ? " selected" : ""}>${esc(x.replace(/^ollama\//, ""))}</option>`).join("")
+      || `<option value="">aucun modèle installé</option>`;
+    $("#x-cloud").innerHTML = m.cloud.map(x => `<option value="${esc(x)}"${x === m.default_cloud ? " selected" : ""}>${esc(x)}${m.cloud_key_ok[x] ? "" : " — clé absente"}</option>`).join("");
+    if (!m.ollama_reachable) $("#x-local").title = "Ollama ne répond pas : seuls les modèles configurés sont proposés.";
+  } catch (e) { /* liste indisponible : les modèles de settings.yaml seront utilisés */ }
+}
+loadModelChoices();
 function syncHuman() {
   const real = $("#x-source").value === "tools";
   if (real) $("#x-human").checked = true;
@@ -733,13 +747,13 @@ async function updateRoute() {
     const key = d.thresholds.complexity + "/" + d.thresholds.sensitivity;
     if (QUAD_KEY !== key || !$("#q-pt")) {
       $("#r-out").innerHTML = `<div id="r-card"></div><div class="quad">${quadSvg(d.thresholds.complexity, d.thresholds.sensitivity)}</div>
-        <div class="readout"><div><b id="r-c"></b><span>complexité (seuil ${String(d.thresholds.complexity).replace(".", ",")})</span></div>
-        <div><b id="r-s"></b><span>sensibilité (seuil ${String(d.thresholds.sensitivity).replace(".", ",")})</span></div></div><ul class="reasons" id="r-why"></ul>`;
+        <div class="readout"><div><b id="r-c"></b><span>complexité, sur une échelle de 0 à 1 (seuil ${String(d.thresholds.complexity).replace(".", ",")})</span></div>
+        <div><b id="r-s"></b><span>sensibilité, sur une échelle de 0 à 1 (seuil ${String(d.thresholds.sensitivity).replace(".", ",")})</span></div></div><ul class="reasons" id="r-why"></ul>`;
       QUAD_KEY = key;
     }
     $("#r-card").innerHTML = routeCard(d);
-    $("#r-c").textContent = d.complexity.toFixed(2).replace(".", ",");
-    $("#r-s").textContent = d.sensitivity.toFixed(2).replace(".", ",");
+    $("#r-c").innerHTML = d.complexity.toFixed(2).replace(".", ",") + '<small style="font-size:.45em;font-weight:400"> / 1</small>';
+    $("#r-s").innerHTML = d.sensitivity.toFixed(2).replace(".", ",") + '<small style="font-size:.45em;font-weight:400"> / 1</small>';
     $("#r-why").innerHTML = d.reasons.map(r => `<li>${esc(r)}</li>`).join("");
     requestAnimationFrame(() => placePoint(d.complexity, d.sensitivity));
   } catch (e) { $("#r-out").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
@@ -865,7 +879,8 @@ async function followMission() {          // suit la mission en cours (lancée i
 }
 $("#x-go").addEventListener("click", async () => {
   $("#x-out").innerHTML = ""; renderSteps(0, "running");
-  const params = {source: $("#x-source").value, interactive: $("#x-human").checked || $("#x-source").value === "tools"};
+  const params = {source: $("#x-source").value, interactive: $("#x-human").checked || $("#x-source").value === "tools",
+                  local_model: $("#x-local").value, cloud_model: $("#x-cloud").value};
   if ($("#x-class").value) params.data_classification = $("#x-class").value;
   if ($("#x-type").value) params.type = $("#x-type").value;
   try { await api("/api/mission/start", params); followMission(); }
@@ -886,7 +901,7 @@ function renderMission(r) {
   const oc = r.outbox_check || {};
   const kpis = frontier({local: nLocal, fail: nFail, inj: nInj, entities: nEnt, cloud: nCloud,
                          answers: nCloud, leaks: oc.ok === false ? oc.leaks.length : 0, checked: oc.checked_values,
-                         route: r.decision.route});
+                         distinct: (r.summary || {}).distinct_masked, route: r.decision.route});
   const u = r.usage || {local: {}, cloud: {}};
   const cost = `<div class="card" style="margin-top:18px"><h3>Coût et performance <small>${u.local.estimated || u.cloud.estimated ? "tokens estimés (IA simulée)" : "tokens réels du fournisseur"}</small></h3>
     <div class="tw"><table><thead><tr><th>Modèle</th><th class="num">Appels</th><th class="num">Tokens envoyés</th><th class="num">Tokens reçus</th><th class="num">Durée</th><th class="num">Coût</th></tr></thead><tbody>
@@ -898,7 +913,7 @@ function renderMission(r) {
   const findings = `<div class="tw"><table><thead><tr><th>#</th><th>Constat</th><th class="num">CVSS</th><th class="num">EPSS</th><th>Décision</th><th>Re-test</th><th>Fiabilité</th></tr></thead><tbody>${
     r.findings.map(f => `<tr><td>${f.priority_rank}</td><td><b>${esc(f.id)}</b> ${esc(f.title)}<div class="mono" style="color:var(--muted)">${esc(f.asset)}</div>${
       (f.alerts || []).map(a => `<span class="chip c-warn" style="margin-top:4px">⚠ ${esc(a)}</span>`).join(" ")}</td>
-      <td class="num">${f.cvss || "—"}</td><td class="num">${f.epss.toFixed(2)}</td><td><span class="dec ${decCls(f.decision)}">${esc(f.decision)}</span></td>
+      <td class="num">${f.cvss || "—"}</td><td class="num">${f.epss.toFixed(2)}</td><td><span class="dec ${decCls(f.decision)}">${esc(f.decision)}</span>${ssvcLine(f)}</td>
       <td>${f.verified ? `<span class="chip c-ok">reproduit</span>` : f.verified === false ? `<span class="chip c-warn">non reproduit</span>` : `<span class="muted">non testé</span>`}</td>
       <td title="${esc((f.confidence_notes || []).join(" ; "))}">${f.duplicate_of ? `${f.confidence === "douteuse" ? `<span class="chip c-bad">douteuse</span> ` : ""}<span class="chip c-info">doublon de ${esc(f.duplicate_of)}</span>`
         : f.confidence === "confirmée" ? `<span class="chip c-ok">confirmée</span>` : f.confidence === "douteuse" ? `<span class="chip c-bad">douteuse</span>` : `<span class="muted">à confirmer</span>`}</td></tr>`).join("") || `<tr><td colspan="7" class="empty">Aucun constat</td></tr>`}</tbody></table></div>`;
@@ -926,7 +941,7 @@ function renderMission(r) {
   $("#x-out").innerHTML = routeCard(r.decision) + `<div class="mt">${kpis}</div>`
     + `<div class="grid g-mis mt"><div class="card"><h3>Constats par application <small>gravité, score CVSS et décision de priorisation</small></h3>${lanes(r.findings)}</div>
        <div class="card"><h3>Services exposés <small>reconnaissance nmap</small></h3>${services}</div></div>
-       <div class="card mt"><h3>Vulnérabilités priorisées <small>arbre de décision inspiré de SSVC : ACT, ATTEND, TRACK*, TRACK</small></h3>${findings}</div>`
+       <div class="card mt"><h3>Vulnérabilités priorisées <small>arbre SSVC de la CISA : ACT (immédiat), ATTEND (rapide), TRACK* (surveiller), TRACK (suivi) — survoler les points de décision pour leur justification</small></h3>${findings}</div>`
     + cost
     + `<div class="card" style="margin-top:18px"><h3>Échanges avec l'IA <small>local ou cloud, étape par étape</small></h3>${exchanges}</div>`
     + `<p class="lock">Dossier de la mission : <span class="mono">runs/${esc(r.run)}</span> — voir l'onglet <a href="#rapport">5 · Rapport</a>.</p>`;
@@ -936,15 +951,24 @@ function renderMission(r) {
 const SEV = ["critical", "high", "medium", "low", "info"];
 const SEV_FR = {critical: "critique", high: "haute", medium: "moyenne", low: "faible", info: "info"};
 const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+const SSVC_FR = {none: "aucune", poc: "preuve de concept", active: "active", yes: "oui", no: "non",
+                 partial: "partiel", total: "total", low: "faible", medium: "moyen", high: "élevé"};
+function ssvcLine(f) {
+  const s = f.ssvc || {};
+  if (!s.exploitation) return "";
+  const w = s.why || {};
+  const tip = `Exploitation : ${w.exploitation || ""}\nAutomatisable : ${w.automatable || ""}\nImpact technique : ${w.technical_impact || ""}\nMission et bien-être : ${w.mission_well_being || ""}`;
+  return `<div class="muted" style="font-size:12px;margin-top:3px;line-height:1.35" title="${esc(tip)}">exploitation ${SSVC_FR[s.exploitation]}${f.in_kev ? " (KEV)" : ""} · automatisable ${SSVC_FR[s.automatable]} · impact ${SSVC_FR[s.technical_impact]} · mission ${SSVC_FR[s.mission_well_being]}</div>`;
+}
 function frontier(x) {
   const restricted = x.route === "LOCAL_RESTRICTED";
   const leak = x.leaks > 0;
   return `<div class="frontier" role="figure" aria-label="Ce qui a franchi la frontière entre ta machine et le cloud">
     <div class="zone home"><h4>Ta machine</h4><div class="sub">valeurs réelles, table de correspondance chiffrée</div>
       <div class="figs">
-        <div class="fig"><b>${x.local}</b><span>${x.local > 1 ? "raisonnements faits" : "raisonnement fait"} en local</span></div>
-        <div class="fig"><b>${x.entities}</b><span>${x.entities > 1 ? "valeurs sensibles remplacées" : "valeur sensible remplacée"} par des jetons</span></div>
-        <div class="fig"><b>${x.fail}</b><span>${x.fail > 1 ? "envois refusés" : "envoi refusé"} par prudence (repli local)</span></div>
+        <div class="fig" title="Appels traités par le modèle local : les données réelles ne quittent pas la machine."><b>${x.local}</b><span>${x.local > 1 ? "raisonnements faits" : "raisonnement fait"} en local</span></div>
+        <div class="fig" title="Nombre de remplacements : une même IP masquée dans 10 textes compte 10 fois."><b>${x.entities}</b><span>${x.entities > 1 ? "remplacements" : "remplacement"} par des jetons${x.distinct ? `, pour ${plural(x.distinct, "valeur différente", "valeurs différentes")}` : ""}</span></div>
+        <div class="fig" title="Textes gardés en local parce que le masquage était incertain : rien n'est parti."><b>${x.fail}</b><span>${x.fail > 1 ? "envois refusés" : "envoi refusé"} par prudence (repli local)</span></div>
         ${x.inj !== undefined ? `<div class="fig"><b>${x.inj}</b><span>${x.inj > 1 ? "instructions piégées neutralisées" : "instruction piégée neutralisée"}</span></div>` : ""}
       </div></div>
     <div class="border" aria-hidden="true">
@@ -955,8 +979,8 @@ function frontier(x) {
     </div>
     <div class="zone away"><h4>Cloud</h4><div class="sub">ne voit que des jetons comme [HOSTNAME_1]</div>
       <div class="figs">
-        <div class="fig hero${leak ? " bad" : ""}"><b>${x.leaks}</b><span>${leak ? "valeur(s) réelle(s) trouvée(s) dans l'outbox" : "valeur réelle reçue"}</span></div>
-        <div class="fig"><b>${x.cloud}</b><span>${x.cloud > 1 ? "textes reçus" : "texte reçu"}, tous masqués${x.checked ? `, vérifiés contre ${plural(x.checked, "valeur connue", "valeurs connues")}` : ""}</span></div>
+        <div class="fig hero${leak ? " bad" : ""}" title="Contrôle après envoi : chaque valeur sensible connue est cherchée en clair dans tout ce qui est parti au cloud."><b>${x.leaks}</b><span>${leak ? (x.leaks > 1 ? "valeurs réelles retrouvées" : "valeur réelle retrouvée") : "valeur réelle retrouvée"} dans l'outbox${x.checked ? `, sur ${plural(x.checked, "valeur connue vérifiée", "valeurs connues vérifiées")}` : ""}</span></div>
+        <div class="fig" title="Appels au cloud : uniquement du texte passé par la passerelle."><b>${x.cloud}</b><span>${x.cloud > 1 ? "textes reçus" : "texte reçu"}, tous masqués</span></div>
       </div></div></div>`;
 }
 const originOf = a => { try { const u = new URL(a); return u.origin; } catch (e) { return String(a || "?"); } };
@@ -980,6 +1004,7 @@ function lanes(findings) {
 
 /* ================= TABLEAU DE BORD ================= */
 const frDate = iso => { const m = String(iso || "").match(/^\d{4}-(\d{2})-(\d{2})T(\d{2}:\d{2})/); return m ? `${m[2]}/${m[1]} ${m[3]}` : ""; };
+let DASH_SCOPE = "last";          // « Dernière mission » par défaut : pas de mélange avec d'anciens essais
 async function loadDashboard() {
   let missions = [];
   try { ({missions} = await api("/api/history")); }
@@ -989,14 +1014,26 @@ async function loadDashboard() {
       <button class="btn red" onclick="show('mission')">Préparer une mission</button></div>`;
     return;
   }
-  const S = k => missions.reduce((a, m) => a + (+m[k] || 0), 0);
+  const allMissions = missions;
+  const scopeSel = DASH_SCOPE === "last" ? allMissions.slice(0, 1) : allMissions;
+  const S = k => scopeSel.reduce((a, m) => a + (+m[k] || 0), 0);
   const leaks = S("outbox_leaks"), cloud = S("cloud_calls");
-  const real = missions.filter(m => !m.demo).length;
+  const real = allMissions.filter(m => !m.demo).length;
   const hero = frontier({local: S("local_calls"), fail: S("fail_closed"), inj: S("injections"), entities: S("masked_entities"),
-                         cloud, answers: cloud, leaks, checked: 0, route: ""});
-  const lede = `<p class="lede">${plural(missions.length, "mission", "missions")}, dont ${real} sur des outils réels.
-    ${leaks ? `<b style="color:var(--deny)">Attention : ${plural(leaks, "valeur réelle a été trouvée", "valeurs réelles ont été trouvées")} dans ce qui est parti au cloud.</b>`
-            : `Le contrôle de l'outbox n'a jamais trouvé de valeur réelle dans ce qui est parti au cloud.`}</p>`;
+                         distinct: S("distinct_masked"), cloud, answers: cloud, leaks, checked: S("outbox_checked"), route: ""});
+  const toggle = `<div class="row" role="group" aria-label="Missions comptées" style="margin:0 0 10px">
+    <button class="btn sm ${DASH_SCOPE === "last" ? "" : "ghost"}" data-dash="last">Dernière mission</button>
+    <button class="btn sm ${DASH_SCOPE === "all" ? "" : "ghost"}" data-dash="all">Toutes les missions (${allMissions.length})</button>
+    <span class="muted" style="align-self:center">${DASH_SCOPE === "last" ? "Chiffres de la mission du " + esc(frDate(allMissions[0].started_at)) : "Chiffres additionnés sur tout l'historique"}</span></div>`;
+  const leakRows = scopeSel.filter(m => m.outbox_leaks).flatMap(m => (m.leak_details && m.leak_details.length ? m.leak_details : [{}])
+    .map(l => `<tr><td class="t">${esc(frDate(m.started_at))}</td><td>${m.demo ? "démo" : "réelles"}</td><td>${esc(l.phase || "—")}</td>
+      <td>${esc(l.type || "—")}</td><td class="mono">${esc(l.apercu || "—")}</td><td>${esc(l.source || "—")}</td>
+      <td><button class="btn ghost sm" data-open="${esc(m.run)}">Ouvrir la mission</button></td></tr>`)).join("");
+  const leakTable = leakRows ? `<div class="card mt"><h3>Valeurs retrouvées dans l'outbox <small>aperçu des 3 premiers caractères, jamais la valeur entière</small></h3>
+    <div class="tw"><table><thead><tr><th>Mission</th><th>Données</th><th>Phase</th><th>Type</th><th>Aperçu</th><th>Source de la valeur</th><th></th></tr></thead><tbody>${leakRows}</tbody></table></div></div>` : "";
+  const lede = `<p class="lede">${plural(allMissions.length, "mission", "missions")}, dont ${real} sur des outils réels.
+    ${leaks ? `<b style="color:var(--deny)">Attention : ${plural(leaks, "valeur réelle a été retrouvée", "valeurs réelles ont été retrouvées")} dans ce qui est parti au cloud${DASH_SCOPE === "last" ? " pendant cette mission" : ""} (détail ci-dessous).</b>`
+            : `Le contrôle de l'outbox n'a trouvé aucune valeur réelle dans ce qui est parti au cloud${DASH_SCOPE === "last" ? " pendant cette mission" : ""}.`}</p>`;
   const recent = missions.slice(0, 8);
   const maxF = Math.max(1, ...recent.map(m => m.findings || 0));
   const sevRows = recent.map(m => {
@@ -1015,7 +1052,7 @@ async function loadDashboard() {
   const durs = missions.map(m => m.duration_s || 0).sort((a, b) => a - b);
   const med = durs[Math.floor(durs.length / 2)] || 0;
   const fmtDur = s => s >= 90 ? Math.round(s / 60) + " min" : Math.round(s) + " s";
-  $("#d-out").innerHTML = hero + lede + `<div class="grid g-dash">
+  $("#d-out").innerHTML = toggle + hero + lede + leakTable + `<div class="grid g-dash">
     <div class="card"><h3>Constats des dernières missions <small>longueur : nombre de constats ; couleur : gravité</small></h3>${sevRows}
       <div class="legend">${SEV.map(s => `<span><i class="sev-${s}"></i>${SEV_FR[s]}</span>`).join("")}</div></div>
     <div class="card"><h3>Routes choisies par l'aiguilleur <small>sur ${plural(missions.length, "mission", "missions")}</small></h3><div class="share">${share}</div>
@@ -1024,6 +1061,11 @@ async function loadDashboard() {
         <div><b>${fmtInt(S("tokens"))}</b><span>tokens traités</span></div>
         <div><b>${S("findings")}</b><span>constats au total, dont ${S("act")} à corriger immédiatement</span></div></div></div></div>
     <div class="row mt"><button class="btn red" onclick="show('mission')">Lancer une mission</button><button class="btn ghost" onclick="show('historique')">Voir toutes les missions</button></div>`;
+  $$("[data-dash]").forEach(b => b.addEventListener("click", () => { DASH_SCOPE = b.dataset.dash; loadDashboard(); }));
+  $$("[data-open]").forEach(b => b.addEventListener("click", async () => {
+    try { showMission(await api("/api/history/" + encodeURIComponent(b.dataset.open))); show("mission"); }
+    catch (e) { $("#d-out").insertAdjacentHTML("afterbegin", `<div class="err">${esc(e.message)}</div>`); }
+  }));
 }
 
 /* ================= 5. RAPPORT ================= */
@@ -1136,7 +1178,8 @@ $("#h-refresh").addEventListener("click", loadHistory);
 /* ================= 7. ÉVALUATION ================= */
 async function loadModels() {
   const {installed} = await api("/api/eval/models");
-  $("#e-model").innerHTML = installed.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join("")
+  const label = {fr_core_news_sm: "petit (sm)", fr_core_news_md: "moyen (md, recommandé)", fr_core_news_lg: "grand (lg)"};
+  $("#e-model").innerHTML = installed.map(m => `<option value="${esc(m)}">${esc(m)} — ${label[m] || ""}</option>`).join("")
     || `<option value="">aucun modèle installé</option>`;
 }
 function aggRow(name, a) {
@@ -1154,13 +1197,13 @@ $("#e-go").addEventListener("click", async () => {
     const leaks = r.cases.filter(c => c.effective.length);
     const lost = r.cases.filter(c => c.keep_lost.length);
     $("#e-out").innerHTML = `<div class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
-        ${kp(std.effective_rate ? "k-bad" : "k-ok", pct(std.effective_rate), "fuite effective — cas standard")}
-        ${kp("k-fail", pct(dif.effective_rate), "fuite effective — cas difficiles")}
+        ${kp(std.effective_rate ? "k-bad" : "k-ok", pct(std.effective_rate), `fuite effective — cas standard (${std.effective_leaks || 0} valeur(s) sur ${std.secrets || 0})`)}
+        ${kp(dif.effective_rate ? "k-fail" : "k-ok", pct(dif.effective_rate), `fuite effective — cas difficiles, pièges construits exprès (${dif.effective_leaks || 0} sur ${dif.secrets || 0})`)}
         ${kp("k-cloud", pct(r.overall.refused_rate), "textes refusés (repli local)")}
         ${kp("k-ent", pct(r.overall.overmask_rate), "sur-masquage")}</div>
       <div class="grid g-2e">
         <div class="card"><h3>Par difficulté <small>${esc(r.models.fr)}</small></h3><div class="tw"><table>${head}<tbody>
-          ${aggRow("Global", r.overall)}${Object.entries(r.by_difficulty).map(([k, a]) => aggRow(k, a)).join("")}</tbody></table></div>
+          ${["standard", "difficile"].filter(k => r.by_difficulty[k]).map(k => aggRow(k === "standard" ? "Cas standard" : "Cas difficiles", r.by_difficulty[k])).join("")}${aggRow("Ensemble (pour information)", r.overall)}</tbody></table></div>
           <h3 style="margin-top:18px">Valeurs qui seraient sorties</h3>${leaks.length ? `<div class="tw"><table><thead><tr><th>Cas</th><th>Catégorie</th><th>Difficulté</th><th>Valeurs</th></tr></thead><tbody>${
             leaks.map(c => `<tr><td>${esc(c.id)}</td><td>${esc(c.category)}</td><td>${esc(c.difficulty)}</td><td class="mono">${esc(c.effective.join(" · "))}</td></tr>`).join("")}</tbody></table></div>`
             : `<p class="ok">Aucune.</p>`}

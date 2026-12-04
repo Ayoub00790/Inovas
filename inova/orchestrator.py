@@ -62,14 +62,21 @@ def run_with(settings: dict, scope: dict, demo: bool = False, auto_approve: bool
     ctx.audit.event("duree_phase", phase=PHASE_NAMES[0], s=round(time.time() - t0, 1))
 
     # La passerelle (Presidio) n'est chargée que si le pentest part au cloud
+    vault = None
+    retention = float(ctx.settings.get("security", {}).get("vault_retention_days", 0))
     if ctx.decision.route == Route.CLOUD:
         from .gateway.passerelle import Passerelle
-        from .gateway.vault import Vault
+        from .gateway.vault import Vault, purge_expired
         from .core.config import ROOT
         vault_dir = Path(ctx.settings["gateway"].get("vault_dir", ".inova_vault"))
-        vault = Vault(vault_dir if vault_dir.is_absolute() else ROOT / vault_dir,
-                      ctx.settings["engagement"]["id"],
+        vault_dir = vault_dir if vault_dir.is_absolute() else ROOT / vault_dir
+        purged = purge_expired(vault_dir, retention)
+        if purged:
+            ctx.audit.event("coffres_purges", nombre=len(purged))
+        # un coffre PAR MISSION (nom = dossier de la mission), jamais partagé entre missions
+        vault = Vault(vault_dir, ctx.run_dir.name,
                       ctx.settings.get("security", {}).get("key_store", "auto"))
+        ctx.audit.event("coffre", mission=ctx.run_dir.name, conservation_jours=retention)
         ctx.passerelle = Passerelle(ctx.settings, ctx.scope, vault,
                                     ctx.settings["engagement"].get("language", "fr"))
 
@@ -83,6 +90,14 @@ def run_with(settings: dict, scope: dict, demo: bool = False, auto_approve: bool
         ctx.audit.event("duree_phase", phase=PHASE_NAMES[i], s=round(time.time() - t0, 1))
 
     save_mission(ctx)
+    # Le coffre n'a plus d'utilité une fois le rapport écrit et l'outbox contrôlée :
+    # les textes réels sont dans mission.json (chiffré). Conservation 0 jour = destruction.
+    if vault is not None and retention <= 0:
+        vault.destroy()
+        ctx.audit.event("coffre_detruit", mission=ctx.run_dir.name)
+        print("   Table de correspondance détruite (fin de mission).")
+    elif vault is not None:
+        print(f"   Table de correspondance conservée chiffrée {retention:g} jour(s), puis purgée.")
     if ctx.on_phase:
         ctx.on_phase(len(PHASE_NAMES), "terminée")
     print(f"\nMission terminée. Dossier : {ctx.run_dir}")

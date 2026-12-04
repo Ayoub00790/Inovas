@@ -27,7 +27,8 @@ def make_handler(api: InovaAPI, port: int):
              "/api/run": api.run, "/api/scope": api.save_scope, "/api/eval": api.evaluate,
              "/api/mission/start": api.mission_start, "/api/mission/decide": api.mission_decide}
     gets = {"/api/info": api.info, "/api/scope": api.get_scope, "/api/history": api.history,
-            "/api/mission/status": api.mission_status, "/api/eval/models": api.eval_models}
+            "/api/mission/status": api.mission_status, "/api/eval/models": api.eval_models,
+            "/api/models": api.models}
     allowed_origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
 
     class Handler(BaseHTTPRequestHandler):

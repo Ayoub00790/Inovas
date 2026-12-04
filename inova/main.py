@@ -9,6 +9,7 @@
     python -m inova.main eval-leaks           taux de fuite sur le corpus de test
     python -m inova.main eval-detection       rappel et précision de la dernière mission (laboratoire)
     python -m inova.main verify               intégrité d'une mission (journal, preuves, chiffrement)
+    python -m inova.main outbox               valeurs sensibles retrouvées dans ce qui est parti au cloud
     python -m inova.main compare-models       même tâche sur plusieurs modèles (open source et API)
 
 --scope est facultatif : config/scope.yaml s'il existe, sinon config/scope.example.yaml.
@@ -17,7 +18,6 @@ from __future__ import annotations
 
 import argparse
 import sys
-import tempfile
 
 from .core.config import ROOT, build_profile, load_dotenv, load_yaml
 
@@ -63,10 +63,17 @@ def main() -> None:
     v = sub.add_parser("verify", help="vérifier l'intégrité d'une mission (journal, preuves, chiffrement)")
     v.add_argument("--run", default=None, help="dossier de mission (par défaut : la dernière)")
 
+    ob = sub.add_parser("outbox", help="valeurs sensibles retrouvées dans les envois au cloud, mission par mission")
+    ob.add_argument("--all", action="store_true", help="afficher aussi les missions sans alerte")
+
     cm = sub.add_parser("compare-models", help="même tâche d'analyse sur plusieurs modèles (open et API)")
     cm.add_argument("--models", default=None, help="liste séparée par des virgules (sinon settings.compare_models)")
     cm.add_argument("--no-mask", action="store_true", help="ne pas passer le contexte par la passerelle")
     cm.add_argument("--repeat", type=int, default=1, help="répétitions par modèle (stabilité)")
+    cm.add_argument("--run", default=None,
+                    help="analyser les constats d'une vraie mission (nom du dossier, ou « derniere »)")
+    cm.add_argument("--expected", default=None, help="vérité terrain (défaut : lab/attendu.yaml)")
+    cm.add_argument("--limit", type=int, default=8, help="nombre maximal de constats analysés")
 
     a = ap.parse_args()
     scope = getattr(a, "scope", None) or default_scope()
@@ -94,7 +101,7 @@ def main() -> None:
         from .gateway.passerelle import Passerelle
         from .gateway.vault import Vault
         settings = load_yaml(a.settings)
-        p = Passerelle(settings, load_yaml(scope), Vault(tempfile.mkdtemp(), "demo"),
+        p = Passerelle(settings, load_yaml(scope), Vault(None, "demo"),
                        settings["engagement"].get("language", "fr"))
         safe, res = p.to_safe_prompt(a.text)
         print("Texte masqué  :", res.masked_text)
@@ -123,11 +130,33 @@ def main() -> None:
         show(res)
         sys.exit(0 if res["ok"] else 1)
 
+    elif a.cmd == "outbox":
+        from .core.crypto import key_from_settings
+        from .core.results import list_missions
+        settings = load_yaml(a.settings)
+        missions = list_missions(ROOT / settings["engagement"].get("output_dir", "runs"),
+                                 key_from_settings(settings)[0])
+        alerts = [m for m in missions if m.get("outbox_leaks")]
+        print(f"\nINOVA — contrôle de l'outbox : {len(missions)} mission(s), "
+              f"{len(alerts)} avec au moins une valeur retrouvée en clair\n")
+        for m in missions:
+            if not m.get("outbox_leaks") and not a.all:
+                continue
+            print(f"  {m['run']}  ({m.get('started_at', '')[:16].replace('T', ' ')}, "
+                  f"{'démo' if m.get('demo') else 'outils réels'}, route {m.get('route')})")
+            print(f"     {m.get('outbox_leaks', 0)} valeur(s) retrouvée(s) sur "
+                  f"{m.get('outbox_checked', 0)} valeur(s) connue(s) vérifiée(s)")
+            for l in m.get("leak_details", []):
+                print(f"     - phase {l['phase']} · {l['type']} · aperçu « {l['apercu']} » · source : {l['source']}")
+        if not alerts:
+            print("  Aucune valeur sensible connue n'a été retrouvée dans les envois au cloud.")
+
     elif a.cmd == "compare-models":
         from .eval.compare_models import print_report as show, run_comparison
         settings = load_yaml(a.settings)
         models = [m.strip() for m in a.models.split(",")] if a.models else None
-        show(run_comparison(settings, load_yaml(scope), models, mask=not a.no_mask, repeat=a.repeat))
+        show(run_comparison(settings, load_yaml(scope), models, mask=not a.no_mask, repeat=a.repeat,
+                            run=a.run, expected=a.expected, limit=a.limit))
 
 
 if __name__ == "__main__":

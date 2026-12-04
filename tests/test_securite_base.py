@@ -89,3 +89,47 @@ def test_mission_demo_verifiable(settings, scope, tmp_path):
     assert (ctx.run_dir / "mission.json.enc").exists()
     res = verify_run(tmp_path, s, ctx.run_dir.name)
     assert res["ok"] and all(c["ok"] for c in res["checks"] if c["name"].startswith(("Journal", "Base", "Index")))
+
+
+def test_coffre_par_mission_detruit_apres_le_rapport(settings, scope, tmp_path):
+    """Option A (par défaut) : un coffre par mission, détruit une fois le rapport écrit."""
+    from inova.orchestrator import run_with
+    s = json.loads(json.dumps(settings))
+    s["engagement"]["output_dir"] = str(tmp_path / "runs")
+    s["gateway"]["vault_dir"] = str(tmp_path / "vault")
+    ctx = run_with(s, scope, demo=True, auto_approve=True)
+    assert ctx.passerelle is not None and len(ctx.passerelle.vault) == 0       # vidé en mémoire
+    assert not list((tmp_path / "vault").glob("*.vault"))                      # plus de fichier
+    events = [json.loads(line)["event"] for line in (ctx.run_dir / "audit.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert "coffre_detruit" in events
+    assert ctx.outbox_check["checked_values"] > 0        # le contrôle de l'outbox a eu lieu AVANT
+
+
+def test_coffre_conserve_puis_purge(settings, scope, tmp_path):
+    """Option B : conservé chiffré N jours, puis purgé ; les anciens coffres partagés sont signalés."""
+    import os
+    import time
+    from inova.gateway.vault import legacy_vaults, purge_expired
+    from inova.orchestrator import run_with
+    s = json.loads(json.dumps(settings))
+    s["engagement"]["output_dir"] = str(tmp_path / "runs")
+    s["gateway"]["vault_dir"] = str(tmp_path / "vault")
+    s.setdefault("security", {})["vault_retention_days"] = 7
+    ctx = run_with(s, scope, demo=True, auto_approve=True)
+    kept = tmp_path / "vault" / f"{ctx.run_dir.name}.vault"
+    assert kept.exists()
+    (tmp_path / "vault" / "ENG-2026-001.vault").write_bytes(b"ancien")
+    assert purge_expired(tmp_path / "vault", 7) == []                          # pas encore expiré
+    old = time.time() - 8 * 86400
+    os.utime(kept, (old, old))
+    assert purge_expired(tmp_path / "vault", 7) == [kept.name]
+    assert not kept.exists()
+    assert legacy_vaults(tmp_path / "vault") == ["ENG-2026-001.vault"]          # jamais supprimé d'office
+
+
+def test_table_de_demo_en_memoire():
+    v = Vault(None, "INTERFACE")
+    assert v.token_for("IP", "10.0.0.5") == "[IP_1]" and v.path is None
+    v.save()                                                                    # aucun fichier
+    v.destroy()
+    assert len(v) == 0

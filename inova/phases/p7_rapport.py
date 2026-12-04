@@ -70,6 +70,11 @@ def latest_leak_eval(settings: dict) -> dict | None:
     return None
 
 
+def _score(v: float, scale: bool = True) -> str:
+    """0.98 -> « 0,98 / 1 » : évite la lecture « 98 »."""
+    return f"{v:.2f}".replace(".", ",") + (" / 1" if scale else "")
+
+
 def routing_section(d, thresholds: dict) -> list[str]:
     """Section 3 : les deux scores de l'aiguilleur, leurs seuils et la matrice de décision."""
     c_thr, s_thr = thresholds["complexity"], thresholds["sensitivity"]
@@ -77,15 +82,16 @@ def routing_section(d, thresholds: dict) -> list[str]:
     mark = lambda route: f"**{route}** ◀" if d.route.value == route else route   # noqa: E731
     return [
         "| Critère | Score | Seuil | Lecture |", "|---|---|---|---|",
-        f"| Complexité (le modèle local suffit-il ?) | {d.complexity:.2f} | {c_thr:.2f} | "
+        f"| Complexité (le modèle local suffit-il ?) | {_score(d.complexity)} | {_score(c_thr, False)} | "
         f"{'au-dessus : pentest lourd, un grand modèle est utile' if heavy else 'en dessous : pentest simple, le modèle local suffit'} |",
-        f"| Sensibilité (les données peuvent-elles sortir masquées ?) | {d.sensitivity:.2f} | {s_thr:.2f} | "
+        f"| Sensibilité (les données peuvent-elles sortir masquées ?) | {_score(d.sensitivity)} | {_score(s_thr, False)} | "
         f"{'au-dessus : rien ne doit sortir' if sensitive else 'en dessous : sortie autorisée après masquage'} |",
         "", "Matrice de décision :", "",
         "| | Sensibilité < seuil | Sensibilité ≥ seuil |", "|---|---|---|",
         f"| Complexité < seuil | {mark('LOCAL') if not sensitive else 'LOCAL'} | {mark('LOCAL') if sensitive else 'LOCAL'} |",
         f"| Complexité ≥ seuil | {mark('CLOUD')} (via la passerelle) | {mark('LOCAL_RESTRICTED')} |",
-        "", f"Route retenue : **{d.route.value}**. Détail du calcul :",
+        "", f"Route retenue : **{d.route.value}**. Ces scores ne comparent pas des pentests : ils décident "
+            "où l'IA a le droit de raisonner. Détail du calcul :",
         *[f"- {r}" for r in d.reasons],
     ]
 

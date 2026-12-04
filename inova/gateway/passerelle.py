@@ -24,6 +24,11 @@ from presidio_analyzer import AnalyzerEngine, RecognizerRegistry  # noqa: E402
 from presidio_analyzer.nlp_engine import NlpEngineProvider
 
 from ..core.models import MaskResult, SafePrompt  # noqa: E402
+
+# Itération 3 : valeurs encodées
+_B64 = re.compile(r"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{12,}={0,2}(?![A-Za-z0-9+/=])")
+_CREDS = re.compile(r"[\w.@+-]{2,64}:[^\s:]{4,128}")
+_HEX_IP = re.compile(r"\b0x([0-9A-Fa-f]{8})\b")
 from .recognizers import PENTEST_ENTITIES, build_pentest_recognizers  # noqa: E402
 from .vault import Vault  # noqa: E402
 
@@ -103,7 +108,40 @@ class Passerelle:
                                         entities=self.entities, allow_list=ALLOW_LIST)
         results = [r for r in results if r.score >= self.band
                    and not self._false_person(r, text)]
-        return self._merge_overlaps(results)
+        return self._merge_overlaps(results + self._encoded(text))
+
+    def _encoded(self, text: str):
+        """Itération 3 : valeurs DÉGUISÉES par un encodage.
+
+        - base64 : la chaîne est décodée ; si on obtient un texte lisible de la forme
+          « identifiant:mot_de_passe », ou si le texte décodé contient lui-même une valeur
+          sensible, la chaîne entière est masquée comme un secret ;
+        - IP écrite en hexadécimal (0x0A0A0014 = 10.10.0.20) : masquée si l'adresse est
+          privée ou dans le périmètre (une adresse mémoire d'une trace d'erreur ne l'est pas).
+        """
+        import base64
+        import binascii
+        from presidio_analyzer import RecognizerResult
+        found = []
+        for m in _B64.finditer(text):
+            chunk = m.group(0)
+            try:
+                decoded = base64.b64decode(chunk + "=" * (-len(chunk) % 4), validate=True).decode("utf-8")
+            except (binascii.Error, ValueError, UnicodeDecodeError):
+                continue
+            if not decoded.isprintable() or len(decoded) < 6:
+                continue
+            credentials = bool(_CREDS.fullmatch(decoded))
+            inner = not credentials and any(
+                r.score >= self.min_conf for r in self.analyzer.analyze(
+                    text=decoded, language=self.language, entities=self.entities, allow_list=ALLOW_LIST))
+            if credentials or inner:
+                found.append(RecognizerResult("SECRET", m.start(), m.end(), 0.90))
+        for m in _HEX_IP.finditer(text):
+            ip = ipaddress.ip_address(int(m.group(1), 16))
+            if ip.is_private or any(ip in n for n in self._networks):
+                found.append(RecognizerResult("TARGET_IP", m.start(), m.end(), 0.90))
+        return found
 
     @staticmethod
     def _false_person(r, text: str) -> bool:

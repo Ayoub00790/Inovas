@@ -74,11 +74,21 @@ def save_mission(ctx) -> dict:
         "cost_usd": usage["cloud"]["cost_usd"],
         "duration_s": mission["budget"]["elapsed_s"],
         "outbox_leaks": len(ctx.outbox_check.get("leaks", [])) if ctx.outbox_check else 0,
+        # totaux pour lire les compteurs : valeurs DIFFÉRENTES masquées, valeurs vérifiées dans l'outbox
+        "distinct_masked": len(ctx.passerelle.vault) if ctx.passerelle is not None else 0,
+        "outbox_checked": ctx.outbox_check.get("checked_values", 0) if ctx.outbox_check else 0,
+        "leak_details": leak_details(ctx.outbox_check),
     }
     key = key_from_settings(ctx.settings)[0] if ctx.settings.get("security", {}).get("encrypt_missions", True) else None
     write_json(ctx.run_dir / "mission.json", mission, key)
     write_json(ctx.run_dir / "summary.json", summary, key)
     return summary
+
+
+def leak_details(outbox_check: dict | None) -> list[dict]:
+    """Ce que l'interface peut montrer d'une valeur retrouvée : jamais la valeur entière."""
+    return [{"phase": l.get("phase"), "type": l.get("type"), "source": l.get("source", ""),
+             "apercu": l.get("apercu", "")} for l in (outbox_check or {}).get("leaks", [])]
 
 
 def load_mission(run_dir: Path, key: bytes | None = None) -> dict:
@@ -89,6 +99,10 @@ def load_mission(run_dir: Path, key: bytes | None = None) -> dict:
     data["outbox"] = _read_jsonl(run_dir / "cloud_outbox.jsonl")
     report = run_dir / "rapport.md"
     data["report"] = report.read_text(encoding="utf-8") if report.exists() else ""
+    try:
+        data["summary"] = read_json(run_dir / "summary.json", key) if json_exists(run_dir / "summary.json") else {}
+    except (OSError, ValueError, RuntimeError):
+        data["summary"] = {}
     return data
 
 
@@ -101,9 +115,14 @@ def list_missions(runs_root: Path, key: bytes | None = None) -> list[dict]:
                 continue
             try:
                 summ = read_json(f, key)
-                if "severity" not in summ:        # missions enregistrées avant l'ajout du champ
+                # missions enregistrées avant l'ajout de ces champs : on les complète
+                if "severity" not in summ or (summ.get("outbox_leaks") and "leak_details" not in summ) \
+                        or "outbox_checked" not in summ:
                     mission = read_json(f.parent / "mission.json", key)
-                    summ["severity"] = _severity(mission.get("findings", []))
+                    summ.setdefault("severity", _severity(mission.get("findings", [])))
+                    oc = mission.get("outbox_check") or {}
+                    summ.setdefault("leak_details", leak_details(oc))
+                    summ.setdefault("outbox_checked", oc.get("checked_values", 0))
                 out.append(summ)
             except (OSError, ValueError, RuntimeError):
                 continue

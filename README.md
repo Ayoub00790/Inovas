@@ -60,7 +60,9 @@ python -m inova.main mask "texte"         # démonstration de la passerelle
 python -m inova.main eval-leaks           # taux de fuite sur le corpus
 python -m inova.main eval-detection       # rappel et précision de la dernière mission (laboratoire)
 python -m inova.main verify               # intégrité d'une mission : journal, preuves, chiffrement
+python -m inova.main outbox               # valeurs sensibles retrouvées dans les envois au cloud
 python -m inova.main compare-models       # même tâche sur des modèles open source et API (Gemini gratuit)
+python -m inova.main compare-models --run derniere   # idem sur les constats de la dernière vraie mission
 python -m pytest -q                       # tests
 ```
 `--scope` est facultatif : `config/scope.yaml` s'il existe, sinon `config/scope.example.yaml`.
@@ -107,7 +109,7 @@ Chaque mission produit `runs/<mission>/` : `rapport.md`, `audit.jsonl`, `usage.j
 5. **Actions** — le texte de l'IA n'est jamais exécuté ; seule action possible : un re-test ciblé, après **validation humaine** ; les propositions dangereuses ou hors périmètre sont signalées. La validation humaine est **obligatoire avec les outils réels** (la case de l'interface ne se décoche qu'en démo) et **renforcée, jamais automatique**, en route `LOCAL_RESTRICTED`.
 6. **Plafonds** — nombre d'appels cloud, tokens et durée par mission.
 7. **Traçabilité** — `audit.jsonl` (décisions), `usage.jsonl` (coûts), `cloud_outbox.jsonl` (ce qui est sorti) contrôlé automatiquement ; la table de correspondance reste chiffrée et locale.
-8. **Protection de la base** — clé du coffre hors du disque (Gestionnaire d'identification Windows via `keyring`, ou phrase secrète dérivée par scrypt) ; `mission.json` et `summary.json` chiffrés ; journal d'audit chaîné par empreintes SHA-256 ; index des preuves scellé par HMAC-SHA256. Vérification : `python -m inova.main verify`.
+8. **Protection de la base** — un coffre par mission, détruit après le rapport (ou conservé N jours : `security.vault_retention_days`) ; clé du coffre hors du disque (Gestionnaire d'identification Windows via `keyring`, ou phrase secrète dérivée par scrypt) ; `mission.json` et `summary.json` chiffrés ; journal d'audit chaîné par empreintes SHA-256 ; index des preuves scellé par HMAC-SHA256. Vérification : `python -m inova.main verify`.
 9. **Priorisation** — arbre SSVC officiel de la CISA (36 feuilles) : exploitation (catalogue KEV, EPSS), automatisable, impact technique, mission et bien-être ; chaque valeur est justifiée dans le rapport.
 
 ## Résultat de la mesure de fuite (corpus de 56 cas)
