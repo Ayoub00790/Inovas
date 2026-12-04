@@ -37,4 +37,7 @@ class Context:
     executive_summary: str = ""
     outbox_check: dict = field(default_factory=dict)
     vault_info: dict = field(default_factory=dict)   # sort de la table de correspondance
+    stop_event: Any = None                           # bouton d'arrêt (threading.Event)
+    stopped: dict = field(default_factory=dict)      # renseigné si la mission a été arrêtée
+    mandate: dict = field(default_factory=dict)      # lettre de mission : fichier et empreinte
     started_at: str = ""

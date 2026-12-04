@@ -119,19 +119,18 @@ def test_outil_en_echec_journalise(tmp_path, monkeypatch, capsys):
     scan, même si nuclei est installé sur la machine (c'était le cas sous Windows)."""
     import datetime as dt
     import json
-    import subprocess
     from inova.core.audit import AuditLog
     from inova.guardrails.scope import ScopeGuard
     from inova.tools import runner as runner_mod
     from inova.tools.runner import ToolRunner
     launched = []
 
-    def fake_run(cmd, **kw):
+    def fake_execute(self, cmd, timeout):
         launched.append(cmd)
-        return subprocess.CompletedProcess(cmd, 2, "", "flag provided but not defined: -xyz\n")
+        return 2, "flag provided but not defined: -xyz\n"
 
     monkeypatch.setattr(runner_mod.shutil, "which", lambda tool: f"/faux/{tool}")
-    monkeypatch.setattr(runner_mod.subprocess, "run", fake_run)
+    monkeypatch.setattr(ToolRunner, "_execute", fake_execute)
     today = dt.date.today().isoformat()
     g = ScopeGuard({"authorization": {"valid_from": today, "valid_until": today},
                     "targets": {"ip_ranges": ["127.0.0.1/32"]}})

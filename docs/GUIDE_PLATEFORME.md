@@ -26,8 +26,9 @@ Le nom visible est **SafePent IA**. Dans le code, le package s'appelle toujours 
 | – | **Executive Summary** : coût, outbox, table, corpus, financement. | Le PDF est corrigé : `SafePent_IA_Executive_Summary_corrige.pdf`. | Fait ; **3 points à valider** (voir A.3) |
 | – | Renommage INOVA → SafePent IA | Nom visible uniquement. | Fait |
 | – | Configuration | Claude Haiku 5.5 et son tarif (0,10 / 0,50 $ par million de tokens), katana activable (`crawl: true`). | Fait |
+| – | Garde-fous ajoutés pour le livrable 2 | Bouton « Arrêter la mission », preuve de la lettre de mission signée pour une cible réelle, conservation limitée des missions (désactivée par défaut). Rien ne change pour la démo et le labo. | Fait |
 
-**Tests automatisés : 94.** 92 passent, 1 est ignoré volontairement, et 1 échoue seulement sur le PC de Nassirou, parce que son antivirus bloque un faux trafic TLS sur 127.0.0.1. Ce dernier n'est pas un bug de la plateforme.
+**Tests automatisés : 108.** 106 passent, 1 est ignoré volontairement, et 1 échoue seulement sur le PC de Nassirou, parce que son antivirus bloque un faux trafic TLS sur 127.0.0.1. Ce dernier n'est pas un bug de la plateforme.
 
 ### A.2 Ce qui ne correspond pas exactement à la demande (à dire aux encadrants)
 
@@ -56,7 +57,8 @@ Le nom visible est **SafePent IA**. Dans le code, le package s'appelle toujours 
 | cb7261a | Libellé SSVC, scores « / 1 », onglet Taux de fuite, configuration (Haiku, katana) |
 | 5394438 | Choix du modèle dans l'interface |
 | fed9ae5 | Comparaison des modèles sur les constats réels d'une mission |
-| (dernier) | Comparaison : appel de chauffe Ollama non compté, délai de 300 s, température par défaut pour Haiku ; ce guide |
+| 57798a9 | Comparaison : appel de chauffe Ollama non compté, délai de 300 s, température par défaut pour Haiku ; ce guide |
+| (dernier) | Garde-fous : bouton d'arrêt, preuve de la lettre de mission, conservation des missions |
 
 ---
 
@@ -201,6 +203,22 @@ Ces règles annotent les constats, elles ne suppriment rien.
    - pas de shell, donc pas d'injection de commande ;
    - mode `dry_run` pour afficher les commandes sans les lancer.
 6. **Budget** : au plus 20 appels cloud, 200 000 tokens et 60 minutes par mission. Au-delà, l'étape bascule en local, ce qui évite une facture surprise.
+7. **Bouton « Arrêter la mission »** (onglet Mission, pendant la mission). L'arrêt :
+   - tue immédiatement l'outil en cours (nmap, nuclei, katana) ;
+   - refuse la validation en attente et toute validation suivante ;
+   - ne lance plus aucune phase ni aucun appel à l'IA. Un appel déjà parti se termine, mais rien ne le suit.
+   - scelle les preuves déjà produites et détruit la table de correspondance ;
+   - inscrit l'arrêt dans le journal d'audit (événement `mission_arretee`, avec la phase et l'heure).
+
+   La mission reste dans l'historique avec l'étiquette « arrêtée » et un rapport minimal.
+8. **Preuve du mandat** : pour une **cible réelle**, la mission ne démarre que si la **lettre de mission signée (PDF)** est jointe dans l'onglet Périmètre.
+   - Le PDF est rangé dans `config/mandats/`, qui n'est jamais versionné.
+   - Son empreinte SHA-256 est notée au dépôt, puis recalculée à chaque mission. Une lettre modifiée ou remplacée entraîne un **refus**.
+   - Le journal d'audit enregistre `mandat_verifie`, avec le fichier et l'empreinte, ou `mandat_refuse`.
+   - **Exemptés**, pour ne pas freiner les essais : la démo, et le laboratoire, c'est-à-dire des cibles toutes sur la machine (127.0.0.1, localhost). Ils sont tracés par `mandat_non_requis`.
+9. **Conservation des missions** : le réglage `security.mission_retention_days` vaut **0 par défaut**, ce qui signifie que les missions sont conservées sans limite.
+   - Avec N > 0, les missions **réelles** de plus de N jours sont effacées (fichiers écrasés puis supprimés) au lancement de la mission suivante. L'événement `missions_purgees` est inscrit au journal.
+   - La démo, le labo et les missions enregistrées avant ce réglage ne sont **jamais** effacés automatiquement.
 
 ### B.8 Protection de la base locale et preuves
 
@@ -242,6 +260,8 @@ C'est le mandat : client, référence de la lettre de mission, signataire, dates
 
 Il est enregistré dans `config/scope.yaml`. Les domaines, le nom du client et les termes sensibles sont **masqués d'office** par la passerelle.
 
+**Lettre de mission signée (PDF)** : un bouton permet de la joindre, et l'empreinte SHA-256 s'affiche. Une étiquette indique si elle est exigée (cible réelle) ou non (démo, laboratoire). Voir B.7, point 8.
+
 ### 2. Aiguillage
 
 Simulateur : on change le profil et on voit la route changer en direct, avec les deux scores « x,xx / 1 » et la raison de chaque point (voir B.3).
@@ -264,7 +284,7 @@ Si le texte est jugé dangereux : « repli local ». Le bouton « Réinitialiser
 - **Classification et type** : ils remplacent ceux du périmètre pour cette mission.
 - **Modèle local et modèle cloud** : choisis dans une **liste fermée**, définie dans `settings.yaml`. Un modèle non installé ou sans clé est grisé. Un modèle gratuit (Gemini) est grisé si les cibles ne sont pas sur la machine.
 - **Validation humaine** : décochable en démo seulement.
-- **Pendant la mission** : la barre des 7 phases avance, et chaque validation demandée apparaît avec « Autoriser / Refuser ».
+- **Pendant la mission** : la barre des 7 phases avance, et chaque validation demandée apparaît avec « Autoriser / Refuser ». Le bouton **« ■ Arrêter la mission »** stoppe tout, après confirmation (voir B.7, point 7).
 - **Résultat** : la route, les scores, les constats avec leur gravité, leur décision SSVC, leur fiabilité, leur statut de re-test et les alertes, plus l'analyse de l'IA pour chaque faille.
 
 ### 5. Rapport

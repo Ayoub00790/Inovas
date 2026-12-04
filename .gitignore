@@ -2,6 +2,8 @@
 .inova_vault/
 runs/
 config/scope.yaml
+# lettres de mission signées (documents du client), jamais versionnées
+config/mandats/
 __pycache__/
 *.pyc
 .venv/

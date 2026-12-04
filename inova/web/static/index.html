@@ -391,6 +391,11 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
         <div><label class="f" for="s-from">Valide du</label><input type="date" id="s-from"></div>
         <div><label class="f" for="s-until">au</label><input type="date" id="s-until"></div>
       </div>
+      <label class="f" for="s-letter">Lettre de mission signée (PDF)</label>
+      <input type="file" id="s-letter" accept="application/pdf,.pdf">
+      <div id="s-letter-st"></div>
+      <p class="hint">Rangée dans <span class="mono">config/mandats/</span> (jamais versionnée). Son empreinte SHA-256 est vérifiée
+        à chaque mission et inscrite au journal d'audit. Non exigée en démo ni au laboratoire (cibles 127.0.0.1 / localhost).</p>
     </fieldset>
     <fieldset><legend>Pentest</legend>
       <div class="grid g-2e" style="gap:12px">
@@ -510,6 +515,10 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
     <p class="hint" id="x-note"></p>
   </div>
   <div class="rail" id="x-steps"></div>
+  <div id="x-stopbar" style="display:none;gap:12px;align-items:center;margin:0 0 14px">
+    <button class="btn ghost" id="x-stop" style="border-color:var(--red);color:var(--red)">■ Arrêter la mission</button>
+    <span class="hint" id="x-stop-msg" style="margin:0">Tue l'outil en cours, refuse les validations en attente, scelle les preuves et détruit la table de correspondance.</span>
+  </div>
   <div id="x-approval"></div>
   <div id="x-out"></div>
 </section>
@@ -707,13 +716,37 @@ function fillScope(sc) {
   $("#s-terms").value = (sc.sensitive_terms || []).join("\n");
   $("#s-crit").value = Object.entries(sc.asset_criticality || {}).map(([h, c]) => `${h}: ${c}`).join("\n");
   $("#s-wb").value = sc.public_well_being || "minimal";
+  LETTER = a.letter_file ? {letter_file: a.letter_file, letter_sha256: a.letter_sha256} : {};
+  renderLetter();
 }
+let LETTER = {};
+function renderLetter(err) {
+  const m = (INFO && INFO.mandate) || {};
+  const lab = m.exempt ? `<span class="chip c-info">non exigée : ${esc(m.exempt)}</span>` : `<span class="chip c-warn">exigée : cible réelle</span>`;
+  const st = err ? `<div class="err">${esc(err)}</div>`
+    : LETTER.letter_file ? `<div class="hint" style="margin-top:8px">Lettre jointe : <b class="mono">${esc(LETTER.letter_file)}</b><br>SHA-256 : <span class="mono">${esc(LETTER.letter_sha256 || "")}</span>${
+        m.error ? `<div class="err">${esc(m.error)}</div>` : ""}</div>`
+    : `<div class="hint" style="margin-top:8px">Aucune lettre jointe.${m.exempt ? "" : " Une mission sur cible réelle sera refusée."}</div>`;
+  $("#s-letter-st").innerHTML = lab + st;
+}
+$("#s-letter").addEventListener("change", async ev => {
+  const f = ev.target.files[0]; if (!f) return;
+  if (f.size > 10 * 1024 * 1024) { renderLetter("PDF trop volumineux (10 Mo au plus)."); return; }
+  const buf = new Uint8Array(await f.arrayBuffer());
+  let bin = ""; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+  try {
+    const r = await api("/api/mandate", {filename: f.name, data: btoa(bin)});
+    LETTER = {letter_file: r.file, letter_sha256: r.sha256};
+    await loadInfo(); renderLetter();
+  } catch (e) { renderLetter(e.message); }
+  ev.target.value = "";
+});
 function readScope() {
   const crit = {};
   for (const l of lines($("#s-crit").value)) { const i = l.lastIndexOf(":"); if (i > 0) crit[l.slice(0, i).trim()] = l.slice(i + 1).trim(); }
   return {
     authorization: {client: $("#s-client").value.trim(), reference: $("#s-ref").value.trim(), signed_by: $("#s-signed").value.trim(),
-                    valid_from: $("#s-from").value, valid_until: $("#s-until").value},
+                    valid_from: $("#s-from").value, valid_until: $("#s-until").value, ...LETTER},
     pentest: {type: $("#s-type").value, authenticated: $("#s-auth").checked, custom_application: $("#s-custom").checked,
               exploitation_chaining: $("#s-chain").checked, data_classification: $("#s-class").value, sector: $("#s-sector").value},
     targets: {domains: lines($("#s-domains").value), ip_ranges: lines($("#s-ranges").value), urls: lines($("#s-urls").value)},
@@ -740,7 +773,7 @@ $("#s-save").addEventListener("click", async () => {
     const r = await api("/api/scope", {scope: readScope()});
     if (!r.ok) { $("#s-msg").innerHTML = `<div class="err">Périmètre non enregistré :<ul>${r.errors.map(e => `<li>${esc(e)}</li>`).join("")}</ul></div>`; return; }
     $("#s-msg").innerHTML = `<div class="ok">Périmètre enregistré dans <b>config/${esc(r.file)}</b>. Il s'applique aux prochaines missions et à la passerelle.</div>`;
-    await loadInfo(); updateRoute(); $("#s-file").textContent = "Fichier actuel : config/" + r.file;
+    await loadInfo(); updateRoute(); renderLetter(); $("#s-file").textContent = "Fichier actuel : config/" + r.file;
   } catch (e) { $("#s-msg").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
 });
 
@@ -917,19 +950,32 @@ async function followMission() {          // suit la mission en cours (lancée i
   if (FOLLOWING) return;
   FOLLOWING = true;
   const btn = $("#x-go"); btn.disabled = true; btn.innerHTML = `<span class="spin"></span>Mission en cours…`;
+  const bar = $("#x-stopbar"); bar.style.display = "flex";
   try {
     for (;;) {
       const s = await api("/api/mission/status");
       renderSteps(s.phase, s.status);
-      renderApproval(s.pending);
+      renderApproval(s.stopping ? null : s.pending);
+      if (s.stopping) { $("#x-stop").disabled = true; $("#x-stop").textContent = "Arrêt en cours…"; }
       if (s.status === "done") { showMission(s.result); break; }
+      if (s.status === "stopped") { showMission(s.result); break; }
       if (s.status === "error") { $("#x-out").innerHTML = `<div class="err">${esc(s.error)}</div>`; renderSteps(); break; }
       if (s.status === "idle") break;
       await sleep(400);
     }
   } catch (e) { $("#x-out").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
-  finally { renderApproval(null); btn.disabled = false; btn.textContent = "Lancer une nouvelle mission"; FOLLOWING = false; }
+  finally {
+    renderApproval(null); btn.disabled = false; btn.textContent = "Lancer une nouvelle mission"; FOLLOWING = false;
+    bar.style.display = "none"; $("#x-stop").disabled = false; $("#x-stop").textContent = "■ Arrêter la mission";
+  }
 }
+$("#x-stop").addEventListener("click", async () => {
+  if (!confirm("Arrêter la mission maintenant ?\n\nL'outil en cours est tué, aucune action n'est plus lancée, "
+               + "les preuves déjà produites sont scellées et l'arrêt est inscrit au journal d'audit.")) return;
+  $("#x-stop").disabled = true; $("#x-stop").textContent = "Arrêt en cours…";
+  try { await api("/api/mission/stop", {}); }
+  catch (e) { alert(e.message); $("#x-stop").disabled = false; $("#x-stop").textContent = "■ Arrêter la mission"; }
+});
 $("#x-go").addEventListener("click", async () => {
   $("#x-out").innerHTML = ""; renderSteps(0, "running");
   const params = {source: $("#x-source").value, interactive: $("#x-human").checked || $("#x-source").value === "tools"};
@@ -943,7 +989,12 @@ $("#x-go").addEventListener("click", async () => {
 
 const decCls = d => "d-" + (d || "").replace("*", "s");
 let LAST = null;
-function showMission(r) { LAST = r; renderSteps(7, "done", r.trace); renderMission(r); renderReport(r); }
+function showMission(r) {
+  LAST = r; renderSteps(7, "done", r.trace); renderMission(r); renderReport(r);
+  if (r.stopped) $("#x-out").insertAdjacentHTML("afterbegin",
+    `<div class="err" style="margin:0 0 16px">■ <b>Mission arrêtée</b> par le pentesteur pendant la phase « ${esc(r.stopped.phase)} »
+     (${esc((r.stopped.at || "").replace("T", " "))}). Aucune action après l'arrêt ; preuves scellées ; arrêt inscrit au journal d'audit.</div>`);
+}
 
 function renderMission(r) {
   const tr = r.trace || [];
@@ -1091,7 +1142,7 @@ async function loadDashboard() {
     const sv = m.severity || {};
     const segs = SEV.map(s => sv[s] ? `<span class="sev-${s}" style="width:${sv[s] / maxF * 100}%" title="${sv[s]} ${SEV_FR[s]}"></span>` : "").join("");
     return `<div class="mrow"><time>${esc(frDate(m.started_at))}</time>
-      <span class="rt"><span class="r-badge rb-${esc(m.route)}">${esc(m.route === "LOCAL_RESTRICTED" ? "RESTREINT" : m.route)}</span>${m.demo ? ` <span class="chip c-info">démo</span>` : ""}</span>
+      <span class="rt"><span class="r-badge rb-${esc(m.route)}">${esc(m.route === "LOCAL_RESTRICTED" ? "RESTREINT" : m.route)}</span>${m.demo ? ` <span class="chip c-info">démo</span>` : ""}${m.stopped ? ` <span class="chip c-bad">arrêtée</span>` : ""}</span>
       <div class="sevbar" role="img" aria-label="${m.findings} constats">${segs}</div><span class="n">${m.findings}</span></div>`;
   }).join("");
   const routes = ["CLOUD", "LOCAL", "LOCAL_RESTRICTED"].map(r => [r, missions.filter(m => m.route === r).length]);
@@ -1420,7 +1471,7 @@ function renderCompare(out) {
     if (s.status === "running" || s.status === "waiting_approval") {
       if (s.status === "waiting_approval") show("mission");
       followMission();
-    } else if (s.status === "done" && s.result) showMission(s.result);
+    } else if ((s.status === "done" || s.status === "stopped") && s.result) showMission(s.result);
   } catch (e) {}
 })();
 </script>

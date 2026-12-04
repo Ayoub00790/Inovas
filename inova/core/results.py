@@ -27,6 +27,11 @@ def _read_jsonl(path: Path) -> list:
 SEVERITIES = ("critical", "high", "medium", "low", "info")
 
 
+def _targets_local(scope: dict) -> bool:
+    from ..llm.catalog import targets_are_local
+    return targets_are_local(scope)
+
+
 def _severity(findings: list[dict]) -> dict:
     return {s: sum(f.get("severity") == s for f in findings) for s in SEVERITIES}
 
@@ -54,6 +59,8 @@ def save_mission(ctx) -> dict:
                    "max_cloud_calls": ctx.budget.max_cloud_calls, "max_tokens": ctx.budget.max_tokens},
         "outbox_check": ctx.outbox_check,
         "vault": ctx.vault_info,
+        "stopped": ctx.stopped or None,
+        "mandate": ctx.mandate or None,
         "spacy_models": getattr(ctx.passerelle, "models", None),
     }
     summary = {
@@ -62,6 +69,8 @@ def save_mission(ctx) -> dict:
         "type": pentest.get("type"), "classification": pentest.get("data_classification"),
         "route": d.route.value, "complexity": d.complexity, "sensitivity": d.sensitivity,
         "local_model": ctx.llm.local_model, "cloud_model": ctx.llm.cloud_model,   # pour comparer les missions
+        "stopped": bool(ctx.stopped),
+        "lab": _targets_local(ctx.scope),          # cibles sur la machine : jamais purgée automatiquement
         "findings": len(ctx.findings),
         "severity": _severity([asdict(f) for f in ctx.findings]),
         "act": sum(f.decision == "ACT" for f in ctx.findings),
@@ -121,6 +130,37 @@ def list_missions(runs_root: Path, key: bytes | None = None) -> list[dict]:
             except (OSError, ValueError, RuntimeError):
                 continue
     return sorted(out, key=lambda s: s.get("started_at", ""), reverse=True)
+
+
+def purge_missions(runs_root: Path, retention_days: float, key: bytes | None = None,
+                   keep: str | None = None) -> list[str]:
+    """Conservation limitée (security.mission_retention_days) : efface les missions RÉELLES
+    plus anciennes que N jours. Jamais : la démonstration, le laboratoire, une mission dont la
+    nature est inconnue (enregistrée avant ce réglage), ni la mission en cours (keep)."""
+    import datetime as dt
+    import shutil
+    from ..gateway.vault import _wipe
+    if retention_days <= 0:
+        return []
+    limit = dt.datetime.now() - dt.timedelta(days=retention_days)
+    purged = []
+    for summ in list_missions(runs_root, key):
+        name = summ.get("run")
+        if not name or name == keep or summ.get("demo") is not False or summ.get("lab") is not False:
+            continue
+        try:
+            started = dt.datetime.fromisoformat(str(summ.get("started_at")))
+        except ValueError:
+            continue
+        if started >= limit or not RUN_NAME.match(name):
+            continue
+        d = runs_root / name
+        for f in sorted(d.rglob("*"), reverse=True):     # contenu écrasé avant suppression
+            if f.is_file():
+                _wipe(f)
+        shutil.rmtree(d, ignore_errors=True)
+        purged.append(name)
+    return purged
 
 
 def resolve_run(runs_root: Path, name: str) -> Path:

@@ -50,6 +50,11 @@ security:                     # protection de la base locale (coffre, missions, 
                               # keyring : exiger le coffre du système · file : fichier .key
                               # (priorité aux variables INOVA_VAULT_KEY puis INOVA_PASSPHRASE)
   encrypt_missions: true      # mission.json et summary.json chiffrés (.json.enc)
+  mandate_dir: "config/mandats"   # lettres de mission signées (PDF), jamais versionnées ;
+                              # exigées pour une cible réelle (ni démo ni laboratoire 127.0.0.1)
+  mission_retention_days: 0   # 0 : missions conservées sans limite (défaut)
+                              # N : missions RÉELLES de plus de N jours effacées au lancement
+                              # suivant (démo et laboratoire jamais effacés automatiquement)
 
 tools:
   dry_run: true               # true : affiche les commandes sans les exécuter

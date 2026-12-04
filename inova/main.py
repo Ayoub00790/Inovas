@@ -86,8 +86,12 @@ def main() -> None:
         sys.exit(check(a.settings, scope))
 
     elif a.cmd == "run":
+        from .guardrails.scope import OutOfScopeError
         from .orchestrator import run
-        run(a.settings, scope, demo=a.demo, auto_approve=a.auto_approve)
+        try:
+            run(a.settings, scope, demo=a.demo, auto_approve=a.auto_approve)
+        except OutOfScopeError as exc:          # mandat expiré, lettre absente ou modifiée
+            raise SystemExit(f"\n⛔ Mission refusée : {exc}")
 
     elif a.cmd == "route":
         from .router.aiguilleur import Aiguilleur

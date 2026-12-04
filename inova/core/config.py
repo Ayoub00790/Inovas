@@ -78,6 +78,11 @@ def validate_scope(scope: dict) -> list[str]:
             errors.append("Mandat : la date de fin précède la date de début.")
     except ValueError:
         errors.append("Mandat : dates attendues au format AAAA-MM-JJ.")
+    letter = str(auth.get("letter_file") or "")
+    if letter and (not re.fullmatch(r"[A-Za-z0-9_.-]+\.pdf", letter) or ".." in letter):
+        errors.append("Mandat : nom de lettre invalide (fichier PDF de config/mandats/ attendu).")
+    if auth.get("letter_sha256") and not re.fullmatch(r"[0-9a-f]{64}", str(auth["letter_sha256"])):
+        errors.append("Mandat : empreinte SHA-256 invalide.")
 
     p = scope.get("pentest", {}) or {}
     if p.get("type") not in PENTEST_TYPES:

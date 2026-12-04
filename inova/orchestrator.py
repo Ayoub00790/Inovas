@@ -12,6 +12,7 @@ from .core.config import load_yaml
 from .core.context import Context
 from .core.models import Route
 from .core.results import save_mission
+from .guardrails import stop
 from .guardrails.scope import OutOfScopeError, ScopeGuard
 from .llm.client import LLMClient
 from .phases import (p1_config, p2_recon, p3_vulnscan, p4_priorisation,
@@ -41,6 +42,17 @@ def build_context(settings: dict, scope: dict, demo: bool, auto_approve: bool) -
     ctx.guard = ScopeGuard(scope)
     if not ctx.guard.authorization_valid():
         raise OutOfScopeError("Le mandat n'est pas valide à la date d'aujourd'hui : arrêt.")
+    # cible réelle : la lettre signée doit être jointe et inchangée (démo et laboratoire exemptés)
+    from .guardrails import mandate
+    try:
+        ctx.mandate = mandate.verify(settings, scope, demo)
+    except OutOfScopeError as exc:
+        ctx.audit.event("mandat_refuse", raison=str(exc))
+        raise
+    if ctx.mandate["required"]:
+        ctx.audit.event("mandat_verifie", fichier=ctx.mandate["file"], sha256=ctx.mandate["sha256"])
+    else:
+        ctx.audit.event("mandat_non_requis", raison=ctx.mandate["exempt"])
     ctx.budget = Budget(settings)
     ctx.llm = LLMClient(settings, usage_log=run_dir / "usage.jsonl", budget=ctx.budget)
     return ctx
@@ -64,6 +76,21 @@ def _open_vault(ctx: Context) -> None:
                                 ctx.settings["engagement"].get("language", "fr"))
 
 
+def _purge_old_missions(ctx: Context) -> None:
+    """Conservation limitée des missions réelles (désactivée par défaut : 0 = sans limite)."""
+    from .core.crypto import key_from_settings
+    from .core.results import purge_missions
+    sec = ctx.settings.get("security", {})
+    days = float(sec.get("mission_retention_days", 0) or 0)
+    if days <= 0:
+        return
+    key = key_from_settings(ctx.settings)[0] if sec.get("encrypt_missions", True) else None
+    purged = purge_missions(ctx.run_dir.parent, days, key, keep=ctx.run_dir.name)
+    if purged:
+        ctx.audit.event("missions_purgees", nombre=len(purged), retention_jours=days)
+        print(f"  Conservation : {len(purged)} mission(s) réelle(s) de plus de {days:g} jours effacée(s).")
+
+
 def _close_vault(ctx: Context) -> None:
     if not ctx.passerelle or not ctx.vault_info:
         return
@@ -82,9 +109,11 @@ def run(settings_path: str, scope_path: str, demo: bool = False, auto_approve: b
 
 def run_with(settings: dict, scope: dict, demo: bool = False, auto_approve: bool = False,
              approver: Optional[Callable[[str, str], bool]] = None,
-             on_phase: Optional[Callable[[int, str], None]] = None) -> Context:
+             on_phase: Optional[Callable[[int, str], None]] = None,
+             stop_event=None) -> Context:
     ctx = build_context(settings, scope, demo, auto_approve)
-    ctx.approver, ctx.on_phase = approver, on_phase
+    ctx.approver, ctx.on_phase, ctx.stop_event = approver, on_phase, stop_event
+    _purge_old_missions(ctx)
 
     _title(0, ctx)
     t0 = time.time()
@@ -97,19 +126,43 @@ def run_with(settings: dict, scope: dict, demo: bool = False, auto_approve: bool
 
     ctx.reasoner = Reasoner(ctx.decision, ctx.passerelle, ctx.llm, ctx.audit, guard=ctx.guard)
     ctx.runner = ToolRunner(ctx.settings, ctx.guard, ctx.run_dir, ctx.audit)
+    ctx.runner.stop_event = stop_event
 
+    current = PHASE_NAMES[0]
     try:
-        for i, phase in enumerate(PHASES, start=1):
-            _title(i, ctx)
-            t0 = time.time()
-            phase.run(ctx)
-            ctx.audit.event("duree_phase", phase=PHASE_NAMES[i], s=round(time.time() - t0, 1))
+        try:
+            for i, phase in enumerate(PHASES, start=1):
+                current = PHASE_NAMES[i]
+                stop.check(ctx)                    # bouton d'arrêt : aucune nouvelle phase
+                _title(i, ctx)
+                t0 = time.time()
+                phase.run(ctx)
+                ctx.audit.event("duree_phase", phase=PHASE_NAMES[i], s=round(time.time() - t0, 1))
+        except stop.MissionStopped as exc:
+            _stopped(ctx, current, exc)
     finally:
         # rapport écrit (ou mission interrompue) : la table n'est plus utile
         _close_vault(ctx)
 
     save_mission(ctx)
-    if ctx.on_phase:
+    if ctx.on_phase and not ctx.stopped:
         ctx.on_phase(len(PHASE_NAMES), "terminée")
-    print(f"\nMission terminée. Dossier : {ctx.run_dir}")
+    print(f"\nMission {'arrêtée' if ctx.stopped else 'terminée'}. Dossier : {ctx.run_dir}")
     return ctx
+
+
+def _stopped(ctx: Context, phase: str, exc: Exception) -> None:
+    """Arrêt demandé : on trace, on scelle ce qui a été produit, on écrit un rapport minimal."""
+    ctx.stopped = {"phase": phase, "at": time.strftime("%Y-%m-%dT%H:%M:%S"), "reason": str(exc)}
+    ctx.audit.event("mission_arretee", phase=phase, raison=str(exc))
+    print(f"\n■ Mission ARRÊTÉE pendant la phase « {phase} » ({exc}).")
+    try:                                   # les preuves déjà produites restent vérifiables
+        p6_preuves.run(ctx)
+    except Exception as e:                 # l'arrêt ne doit jamais échouer
+        ctx.audit.event("preuves_non_scellees", erreur=type(e).__name__)
+    (ctx.run_dir / "rapport.md").write_text(
+        f"# Mission arrêtée\n\nLa mission a été arrêtée par le pentesteur pendant la phase "
+        f"« {phase} » ({ctx.stopped['at'].replace('T', ' ')}).\n\n"
+        f"Constats relevés avant l'arrêt : {len(ctx.findings)}. Aucune action n'a été lancée après "
+        f"l'arrêt ; la table de correspondance a été détruite ; le journal d'audit trace l'arrêt.\n",
+        encoding="utf-8")
