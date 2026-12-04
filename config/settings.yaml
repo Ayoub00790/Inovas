@@ -55,6 +55,7 @@ security:                     # protection de la base locale (coffre, missions, 
   mission_retention_days: 0   # 0 : missions conservées sans limite (défaut)
                               # N : missions RÉELLES de plus de N jours effacées au lancement
                               # suivant (démo et laboratoire jamais effacés automatiquement)
+  # (durée de vie de la table de correspondance : gateway.vault_retention_days)
 
 tools:
   dry_run: true               # true : affiche les commandes sans les exécuter

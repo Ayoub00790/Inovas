@@ -9,6 +9,7 @@
     python -m inova.main eval-leaks           taux de fuite sur le corpus de test
     python -m inova.main eval-detection       rappel et précision de la dernière mission (laboratoire)
     python -m inova.main verify               intégrité d'une mission (journal, preuves, chiffrement)
+    python -m inova.main outbox               valeurs sensibles retrouvées dans ce qui est parti au cloud
     python -m inova.main compare-models       même tâche sur plusieurs modèles (open source et API)
     python -m inova.main compare-models --run last   … sur les constats réels de la dernière mission
 
@@ -18,7 +19,6 @@ from __future__ import annotations
 
 import argparse
 import sys
-import tempfile
 
 from .core.config import ROOT, build_profile, load_dotenv, load_yaml
 
@@ -64,12 +64,17 @@ def main() -> None:
     v = sub.add_parser("verify", help="vérifier l'intégrité d'une mission (journal, preuves, chiffrement)")
     v.add_argument("--run", default=None, help="dossier de mission (par défaut : la dernière)")
 
+    ob = sub.add_parser("outbox", help="valeurs sensibles retrouvées dans les envois au cloud, mission par mission")
+    ob.add_argument("--all", action="store_true", help="afficher aussi les missions sans alerte")
+
     cm = sub.add_parser("compare-models", help="même tâche d'analyse sur plusieurs modèles (open et API)")
     cm.add_argument("--models", default=None, help="liste séparée par des virgules (sinon settings.compare_models)")
     cm.add_argument("--no-mask", action="store_true", help="ne pas passer le contexte par la passerelle")
     cm.add_argument("--repeat", type=int, default=1, help="répétitions par modèle (stabilité)")
     cm.add_argument("--run", default=None,
-                    help="constats RÉELS d'une mission enregistrée (nom du dossier, ou « last ») ; sinon constats fictifs")
+                    help="constats RÉELS d'une mission enregistrée (nom du dossier, ou « last » / « derniere ») ; "
+                         "sinon constats fictifs")
+    cm.add_argument("--expected", default=None, help="vérité terrain (défaut : lab/attendu.yaml)")
     cm.add_argument("--limit", type=int, default=8, help="nombre maximal de constats analysés (avec --run)")
 
     a = ap.parse_args()
@@ -104,7 +109,7 @@ def main() -> None:
         from .gateway.passerelle import Passerelle
         from .gateway.vault import Vault
         settings = load_yaml(a.settings)
-        p = Passerelle(settings, load_yaml(scope), Vault(tempfile.mkdtemp(), "demo"),
+        p = Passerelle(settings, load_yaml(scope), Vault(None, "demo"),
                        settings["engagement"].get("language", "fr"))
         safe, res = p.to_safe_prompt(a.text)
         print("Texte masqué  :", res.masked_text)
@@ -133,21 +138,48 @@ def main() -> None:
         show(res)
         sys.exit(0 if res["ok"] else 1)
 
+    elif a.cmd == "outbox":
+        from .core.crypto import key_from_settings
+        from .core.results import list_missions
+        settings = load_yaml(a.settings)
+        missions = list_missions(ROOT / settings["engagement"].get("output_dir", "runs"),
+                                 key_from_settings(settings)[0])
+        alerts = [m for m in missions if m.get("outbox_leaks")]
+        print(f"\nSafePent IA — contrôle de l'outbox : {len(missions)} mission(s), "
+              f"{len(alerts)} avec au moins une valeur retrouvée en clair\n")
+        for m in missions:
+            if not m.get("outbox_leaks") and not a.all:
+                continue
+            print(f"  {m['run']}  ({m.get('started_at', '')[:16].replace('T', ' ')}, "
+                  f"{'démo' if m.get('demo') else 'outils réels'}, route {m.get('route')})")
+            print(f"     {m.get('outbox_leaks', 0)} valeur(s) retrouvée(s) sur "
+                  f"{m.get('outbox_checked') or 0} valeur(s) connue(s) vérifiée(s)")
+            for l in m.get("outbox_leak_details", []):
+                print(f"     - phase {l['phase']} · {l['type']} · aperçu « {l['apercu']} » · source : {l['source']}")
+        if not alerts:
+            print("  Aucune valeur sensible connue n'a été retrouvée dans les envois au cloud.")
+
     elif a.cmd == "compare-models":
         from .eval.compare_models import print_report as show, run_comparison
         settings = load_yaml(a.settings)
         models = [m.strip() for m in a.models.split(",")] if a.models else None
-        mission = None
+        mission = expected = None
+        if a.expected:
+            from .eval.detection import load_expected
+            expected = load_expected(a.expected)
         if a.run:
             from .core.crypto import get_key
             from .core.results import list_missions, load_mission, resolve_run
             runs_root = ROOT / settings["engagement"].get("output_dir", "runs")
             key = get_key(ROOT / settings["gateway"].get("vault_dir", ".inova_vault"),
                           settings.get("security", {}).get("key_store", "auto"))[0]
-            name = a.run if a.run != "last" else (list_missions(runs_root, key) or [{}])[0].get("run", "")
+            name = a.run
+            if a.run in ("last", "derniere"):     # la dernière mission faite avec les outils réels
+                missions = list_missions(runs_root, key)
+                name = ([m for m in missions if not m.get("demo")] or missions or [{}])[0].get("run", "")
             mission = load_mission(resolve_run(runs_root, name), key)
         show(run_comparison(settings, load_yaml(scope), models, mask=not a.no_mask, repeat=a.repeat,
-                            mission=mission, limit=a.limit, live=None))   # modes de settings.yaml
+                            mission=mission, limit=a.limit, live=None, expected=expected))   # modes de settings.yaml
 
 
 if __name__ == "__main__":

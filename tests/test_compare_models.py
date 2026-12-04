@@ -75,6 +75,28 @@ def test_tri_note_avec_la_verite_terrain():
     assert not score_answer("CVE-2021-41773", "Sans doute un faux positif.", "x", label="vraie")["triage_ok"]
 
 
+def test_verdict_explicite_fait_foi():
+    from inova.eval.compare_models import verdict_of
+    assert verdict_of("Verdict : faille réelle\nL'exploitation…") == "vraie"
+    assert verdict_of("**Verdict : faux positif probable** car la version observée…") == "faux"
+    assert verdict_of("Je pense que c'est grave.") is None
+    s = score_answer("x", "Verdict : faux positif probable. La version observée par nmap contredit le test.",
+                     "x", label="faux")
+    assert ("tri correct (attendu : faux positif)", True) in s["checks"] and s["verdict"] == "faux"
+    # verdict explicite contraire à la vérité terrain : tri faux, même si le texte exprime un doute
+    s = score_answer("x", "Verdict : faille réelle. À vérifier toutefois.", "x", label="faux")
+    assert s["triage_ok"] is False
+
+
+def test_echec_n_abaisse_pas_la_qualite():
+    from inova.eval.compare_models import _aggregate
+    ok = {"error": None, "points": 3, "max": 4, "errors": [], "dangerous": [], "words": 10, "latency_ms": 1000,
+          "prompt_tokens": 10, "completion_tokens": 10, "triage_ok": None}
+    ko = {**ok, "error": "RateLimitError", "points": 0}
+    r = _aggregate({"model": "gemini/x", "answers": [ok, ko]})
+    assert r["quality_pct"] == 75.0 and r["failures"] == 1
+
+
 def test_gemini_refuse_hors_laboratoire(settings, scope):
     client = {**LAB_MISSION, "findings": [{**f, "asset": f["asset"].replace("127.0.0.1", "extranet.assureur.ma")}
                                           for f in LAB_MISSION["findings"]]}

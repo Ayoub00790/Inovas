@@ -8,7 +8,6 @@ réelles et la table de correspondance.
 from __future__ import annotations
 
 import copy
-import tempfile
 import threading
 import time
 import traceback
@@ -26,6 +25,7 @@ from ..router.aiguilleur import Aiguilleur
 from ..router.reasoner import SYSTEM
 
 MAX_TEXT = 20_000
+DEMO_IDLE_S = 15 * 60             # table de l'onglet Passerelle vidée après 15 min d'inactivité
 APPROVAL_TIMEOUT_S = 900          # sans réponse en 15 min : refus par défaut
 
 
@@ -171,6 +171,8 @@ class InovaAPI:
         self.runs_root = root / self.settings["engagement"].get("output_dir", "runs")
         self._load_scope()
         self._passerelle = None
+        self._passerelle_used = 0.0
+        self.demo_vault_resets = 0
         self._lock = threading.Lock()
         self.mission = MissionManager(self)
         self.compare = CompareJob(self)
@@ -254,12 +256,19 @@ class InovaAPI:
     # 2) Passerelle
     # ------------------------------------------------------------------
     def passerelle(self):
+        """Table de démonstration : EN MÉMOIRE uniquement (rien sur le disque), vidée
+        automatiquement après DEMO_IDLE_S d'inactivité ou quand le périmètre change."""
+        now = time.time()
+        if self._passerelle is not None and now - self._passerelle_used > DEMO_IDLE_S:
+            self._passerelle = None
+            self.demo_vault_resets += 1
         if self._passerelle is None:
             from ..gateway.passerelle import Passerelle
             from ..gateway.vault import Vault
-            vault = Vault(tempfile.mkdtemp(prefix="inova_ui_"), "INTERFACE")
+            vault = Vault(None, "INTERFACE")
             self._passerelle = Passerelle(self.settings, self.scope, vault,
                                           self.settings["engagement"].get("language", "fr"))
+        self._passerelle_used = now
         return self._passerelle
 
     def reset_vault(self, _p=None) -> dict:

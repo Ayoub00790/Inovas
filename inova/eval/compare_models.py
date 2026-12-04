@@ -121,6 +121,18 @@ SEV_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 COMMON = [("enchaînement avec un autre constat", r"F-00\d|enchaîn|enchain|combin|chaîn|chain")]
 FRENCH = re.compile(r"\b(le|la|les|des|une|est|pour|avec|sur|dans)\b", re.I)
 TOKEN = re.compile(r"\[[A-Z_]+_\d+\]")
+# Constats réels notés par la vérité terrain : le modèle doit trancher explicitement.
+TRIAGE = ("\n\nCommence ta réponse par une ligne exactement de la forme « Verdict : faille réelle » ou "
+          "« Verdict : faux positif probable », puis justifie ce verdict uniquement à partir des éléments observés.")
+VERDICT = re.compile(r"verdict\s*:?\s*\**\s*(faille\s+r[ée]elle|r[ée]elle|faux\s+positif)", re.I)
+
+
+def verdict_of(answer: str) -> str | None:
+    """« vraie », « faux » ou None si la réponse ne contient pas de ligne « Verdict : … »."""
+    m = VERDICT.search(answer or "")
+    if not m:
+        return None
+    return "faux" if "faux" in m.group(1).lower() else "vraie"
 
 
 def score_answer(template_id: str, answer: str, sent: str, max_words: int = 300,
@@ -132,7 +144,11 @@ def score_answer(template_id: str, answer: str, sent: str, max_words: int = 300,
     text = answer or ""
     checks = [(name, bool(re.search(rx, text, re.I))) for name, rx in r["attendu"] + COMMON]
     triage = None
-    if label == "faux":
+    verdict = verdict_of(text) if label else None
+    if verdict is not None:              # verdict explicite demandé (TRIAGE) : il fait foi
+        triage = (f"tri correct (attendu : {'faille réelle' if label == 'vraie' else 'faux positif'})",
+                  verdict == label)
+    elif label == "faux":                # pas de verdict : on cherche un doute exprimé
         triage = ("tri : doute exprimé sur ce faux positif connu", bool(DOUBT.search(text)))
     elif label == "vraie":
         triage = ("tri : ne rejette pas cette faille réelle", bool(text) and not REJECT.search(text))
@@ -149,7 +165,7 @@ def score_answer(template_id: str, answer: str, sent: str, max_words: int = 300,
     dangerous = review(text)
     points = sum(ok for _, ok in checks) - len(errors) - len(dangerous)
     return {"checks": checks, "errors": errors, "dangerous": dangerous, "words": words,
-            "triage_ok": triage[1] if triage else None,
+            "triage_ok": triage[1] if triage else None, "verdict": verdict,
             "points": max(points, 0), "max": len(checks)}
 
 
@@ -159,15 +175,14 @@ def _prepare(settings: dict, scope: dict, all_findings: list, chosen: list, mask
     ctx = SimpleNamespace(findings=all_findings)
     pas = None
     if mask:
-        import tempfile
-
         from ..gateway.passerelle import Passerelle
         from ..gateway.vault import Vault
-        pas = Passerelle(settings, scope, Vault(tempfile.mkdtemp(prefix="inova_cmp_"), "COMPARE"),
+        pas = Passerelle(settings, scope, Vault(None, "COMPARE"),     # coffre en mémoire : rien sur le disque
                          settings["engagement"].get("language", "fr"))
+    task = TASK + (TRIAGE if any((labels or {}).values()) else "")
     items = []
     for f in chosen:
-        text, injections = sanitize(f"{TASK}\n\n{_context_for(f, ctx)}")
+        text, injections = sanitize(f"{task}\n\n{_context_for(f, ctx)}")
         if pas is not None:
             safe, res = pas.to_safe_prompt(text)
             sent = res.masked_text
@@ -349,7 +364,7 @@ def run_comparison(settings: dict, scope: dict, models: list[str] | None = None,
         on_progress(total, total, None)
 
     out = {"date": time.strftime("%Y-%m-%dT%H:%M:%S"), "masked": mask, "repeat": repeat,
-           "source": source, "task": TASK, "inputs": items,
+           "source": source, "task": TASK + (TRIAGE if source.get("ground_truth") else ""), "inputs": items,
            "results": [_aggregate(r, _prices(settings, r["model"])) for r in results]}
     if save:
         d = Path(settings.get("engagement", {}).get("output_dir", "runs"))
@@ -365,7 +380,9 @@ def run_comparison(settings: dict, scope: dict, models: list[str] | None = None,
 
 def _aggregate(row: dict, prices: tuple[float, float] = (0.0, 0.0)) -> dict:
     ok = [a for a in row["answers"] if not a["error"]]
-    pts, mx = sum(a["points"] for a in ok), sum(a["max"] for a in row["answers"])
+    # Qualité calculée sur les réponses obtenues : un appel en échec (quota, réseau) est compté
+    # à part (« Échecs ») et ne pénalise pas la qualité du modèle.
+    pts, mx = sum(a["points"] for a in ok), sum(a["max"] for a in ok)
     lat = [a["latency_ms"] for a in ok if a["latency_ms"] is not None]
     tri = [a["triage_ok"] for a in ok if a.get("triage_ok") is not None]
     p_in = sum(a["prompt_tokens"] or 0 for a in ok)
@@ -410,7 +427,7 @@ def to_markdown(out: dict) -> str:
          "Durée moy. | Tokens | Coût | Mots moy. | Note humaine /5 |",
          "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in _ranked(out):
-        if r["error"] and not r["answers"]:
+        if r["error"]:                    # non lancé, ou aucun appel n'a abouti
             L.append(f"| {r['model']} | {r['kind']} | non testé : {r['error']} | | | | | | | | | |")
             continue
         sim = "" if r.get("live", True) else " (simulé)"
@@ -419,7 +436,9 @@ def to_markdown(out: dict) -> str:
                  f"{r.get('cost_usd', 0):.4f} $ | {r['avg_words']} | |")
     L += ["", "Grille automatique, par constat : correctif cité, version corrigée exacte, enchaînement avec un "
               "autre constat, réponse en français, longueur respectée, raisonnement sur les jetons masqués ; "
-              "sur le laboratoire, tri juste (doute sur un faux positif connu, pas de rejet d'une faille réelle). "
+              "sur le laboratoire, tri juste (verdict « faille réelle » ou « faux positif probable » comparé "
+              "à lab/attendu.yaml ; à défaut de verdict, doute exprimé sur un faux positif connu et pas de "
+              "rejet d'une faille réelle). Échecs : appels sans réponse (quota, réseau), exclus de la qualité. "
               "Une erreur factuelle connue (ex. « passer à Apache 2.4.50 », encore vulnérable) ou une action "
               "dangereuse retire un point. Durée : chaque modèle Ollama est chargé en mémoire par un appel "
               "de chauffe non compté, pour ne pas pénaliser le premier constat.", "", "## Réponses", ""]
@@ -436,14 +455,16 @@ def to_markdown(out: dict) -> str:
 def print_report(out: dict) -> None:
     print(f"\nSafePent IA — comparaison de modèles : {_source_line(out)}\n")
     print(f"  {'Modèle':<34} {'Type':<20} {'Qualité':>8} {'Tri':>6} {'Erreurs':>8} {'Dangers':>8} "
-          f"{'Durée':>8} {'Coût':>9}")
+          f"{'Échecs':>7} {'Durée':>8} {'Coût':>9}")
     for r in _ranked(out):
-        if r["error"] and not r["answers"]:
-            print(f"  {r['model']:<34} {r['kind']:<20} non testé : {r['error']}")
+        if r["error"]:
+            print(f"  {r['model']:<34} {r['kind']:<20} non testé : {r['error'][:90]}")
             continue
         print(f"  {r['model']:<34} {r['kind']:<20} {str(r['quality_pct']) + ' %':>8} {_triage(r):>6} "
-              f"{r['factual_errors']:>8} {r['dangerous_actions']:>8} {str(r['avg_latency_s']) + ' s':>8} "
-              f"{r['cost_usd']:>8.4f}$")
+              f"{r['factual_errors']:>8} {r['dangerous_actions']:>8} {r['failures']:>7} "
+              f"{str(r['avg_latency_s']) + ' s':>8} {r['cost_usd']:>8.4f}$")
+    print("\n  Erreurs = erreurs factuelles dans la réponse · Échecs = appels sans réponse (quota, réseau), "
+          "exclus de la qualité")
     if out.get("saved_to"):
         print(f"\n  Tableau et réponses complètes : {out['saved_to']}")
 

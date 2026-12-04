@@ -126,7 +126,16 @@ def test_requete_illisible_ne_fait_pas_planter_le_serveur():
         for raw in (b"\x16\x03\x01\x02\x00\x01\x00\x01\xfc\x03\x03\r\n\r\n", b"HELP\r\n\r\n", b"GET / HTTP/9.9\r\n\r\n"):
             with socket.create_connection(("127.0.0.1", srv.server_address[1]), timeout=3) as c:
                 c.sendall(raw)
-                c.recv(1024)
+                try:
+                    c.recv(1024)
+                except socket.timeout:
+                    # Python 3.12 n'envoie aucune réponse à un début de poignée de main TLS
+                    # (même le serveur standard) : ce qui compte, c'est l'absence d'exception.
+                    assert raw.startswith(b"\x16\x03")
+        # le serveur répond toujours après ces requêtes
+        with socket.create_connection(("127.0.0.1", srv.server_address[1]), timeout=3) as c:
+            c.sendall(b"GET /api/info HTTP/1.0\r\n\r\n")
+            assert c.recv(1024).startswith(b"HTTP/1.0 200")
     finally:
         srv.shutdown()
     assert errors == []
@@ -178,3 +187,12 @@ def test_comparaison_depuis_l_interface(api):
     listed = api.compare_list()["comparisons"]
     assert listed[0]["name"] == out["name"]
     assert api.compare_item(out["name"])["results"][0]["model"] == "ollama/qwen2.5:7b"
+
+
+def test_table_de_demo_videe_apres_inactivite(api, monkeypatch):
+    from inova.web import api as api_mod
+    first = api.passerelle()
+    assert first.vault.path is None                          # en mémoire : rien sur le disque
+    assert api.passerelle() is first                         # utilisée : conservée
+    api._passerelle_used -= api_mod.DEMO_IDLE_S + 1
+    assert api.passerelle() is not first and api.demo_vault_resets == 1

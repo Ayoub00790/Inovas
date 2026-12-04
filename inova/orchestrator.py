@@ -67,7 +67,8 @@ def _open_vault(ctx: Context) -> None:
     vault_dir = Path(gw.get("vault_dir", ".inova_vault"))
     vault_dir = vault_dir if vault_dir.is_absolute() else ROOT / vault_dir
     days = float(gw.get("vault_retention_days", 0))
-    purged = purge_expired(vault_dir, days) if days > 0 else []
+    # purge toujours : avec 0 jour, elle retire aussi le coffre d'une mission interrompue (au bout d'un jour)
+    purged = purge_expired(vault_dir, days)
     if purged:
         ctx.audit.event("coffres_purges", nombre=len(purged), retention_jours=days)
     vault = Vault(vault_dir, ctx.run_dir.name, ctx.settings.get("security", {}).get("key_store", "auto"))
@@ -99,8 +100,11 @@ def _close_vault(ctx: Context) -> None:
         ctx.passerelle.vault.destroy()
         ctx.vault_info["destroyed"] = True
         ctx.audit.event("coffre_detruit", entrees=entries)
+        print("   Table de correspondance détruite (fin de mission).")
     else:
         ctx.audit.event("coffre_conserve", retention_jours=ctx.vault_info["retention_days"])
+        print(f"   Table de correspondance conservée chiffrée {ctx.vault_info['retention_days']:g} "
+              "jour(s), puis purgée.")
 
 
 def run(settings_path: str, scope_path: str, demo: bool = False, auto_approve: bool = False) -> Context:

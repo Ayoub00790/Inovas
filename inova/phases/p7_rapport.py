@@ -92,7 +92,8 @@ def routing_section(d, thresholds: dict) -> list[str]:
         "| | Sensibilité < seuil | Sensibilité ≥ seuil |", "|---|---|---|",
         f"| Complexité < seuil | {mark('LOCAL') if not sensitive else 'LOCAL'} | {mark('LOCAL') if sensitive else 'LOCAL'} |",
         f"| Complexité ≥ seuil | {mark('CLOUD')} (via la passerelle) | {mark('LOCAL_RESTRICTED')} |",
-        "", f"Route retenue : **{d.route.value}**. Détail du calcul :",
+        "", f"Route retenue : **{d.route.value}**. Ces scores ne comparent pas des pentests : ils décident "
+            "où l'IA a le droit de raisonner. Détail du calcul :",
         *[f"- {r}" for r in d.reasons],
     ]
 

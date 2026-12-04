@@ -18,7 +18,6 @@ sur-masquage sont le prix payé en utilité. Les deux doivent être lus ensemble
 from __future__ import annotations
 
 import json
-import tempfile
 import time
 from pathlib import Path
 
@@ -48,7 +47,7 @@ def run_eval(settings: dict, scope: dict, corpus_path: str | Path, save: bool = 
     from ..gateway.vault import Vault
 
     cases = json.loads(Path(corpus_path).read_text(encoding="utf-8"))
-    pas = Passerelle(settings, scope, Vault(tempfile.mkdtemp(prefix="inova_eval_"), "EVAL"),
+    pas = Passerelle(settings, scope, Vault(None, "EVAL"),
                      settings["engagement"].get("language", "fr"))
     rows = []
     for c in cases:
