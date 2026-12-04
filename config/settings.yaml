@@ -75,7 +75,8 @@ guardrails:
 # lab_only : niveau gratuit dont les données peuvent servir au fournisseur ; refusé dès qu'une
 # cible n'est pas sur la machine elle-même (127.0.0.1, localhost) : jamais de données de client.
 models:
-  local:
+  local:                      # + tout modèle installé dans Ollama, proposé automatiquement
+    - "ollama/qwen2.5:3b"
     - "ollama/qwen2.5:7b"
     - "ollama/llama3.1:8b"
     - "ollama/mistral:7b"
@@ -89,6 +90,7 @@ models:
 # Open source : ollama pull <modèle> avant. API gratuite Gemini : clé GEMINI_API_KEY dans .env
 # (aistudio.google.com). Le niveau gratuit de Gemini peut servir à Google : jamais de données réelles.
 compare_models:
+  - "ollama/qwen2.5:3b"
   - "ollama/qwen2.5:7b"
   - "ollama/llama3.1:8b"
   - "ollama/mistral:7b"

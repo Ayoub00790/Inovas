@@ -76,6 +76,7 @@ inova/
 ├── README.md · requirements.txt · requirements-live.txt · .env.example · pytest.ini
 ├── config/
 │   ├── settings.yaml            ← modes local/cloud, plafonds, tarifs, seuils, passerelle, outils
+│   ├── settings.local.yaml      ← TES réglages (mode live, modèles installés), hors Git : copier settings.local.example.yaml
 │   └── scope.example.yaml       ← périmètre d'exemple (le tien : scope.yaml, non versionné)
 ├── docs/
 │   ├── CHECKLIST_REEL.md        ← passage aux vrais modèles et au laboratoire

@@ -60,3 +60,17 @@ def test_description_pour_l_interface(monkeypatch):
     assert not d["gemini/gemini-flash-latest"]["key_ok"]            # clé absente : signalée
     assert d["gemini/gemini-flash-latest"]["lab_only"]
     assert all(m["key_ok"] for m in describe(SETTINGS)["cloud"])    # mode simulé : aucune clé requise
+
+
+def test_modeles_installes_dans_ollama_toujours_proposes(monkeypatch):
+    """Un modèle installé avec « ollama pull » est proposé même s'il n'est pas dans settings.models."""
+    from inova.llm import catalog
+    monkeypatch.setattr(catalog, "_ollama_installed", lambda s: {"ollama/phi4-mini:latest", "ollama/gemma3:4b"})
+    settings = {"llm": {"local_model": "ollama/qwen2.5:7b", "local_mode": "live"},
+                "models": {"local": ["ollama/gemma3:4b"], "cloud": {}}}
+    d = catalog.describe(settings)
+    ids = {m["id"]: m["installed"] for m in d["local"]}
+    assert ids["ollama/phi4-mini:latest"] is True and ids["ollama/gemma3:4b"] is True
+    assert ids["ollama/qwen2.5:7b"] is False                     # configuré mais pas installé : signalé
+    s = catalog.apply_choice(settings, {}, "ollama/phi4-mini:latest", None, demo=True)
+    assert s["llm"]["local_model"] == "ollama/phi4-mini:latest"

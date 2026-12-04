@@ -22,8 +22,25 @@ _DOMAIN = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+
 
 
 def load_yaml(path: str | Path) -> dict:
+    """Lit un YAML. Pour settings.yaml, applique par-dessus config/settings.local.yaml s'il existe :
+    les réglages propres à une machine (mode live, modèles installés) y restent, hors de Git,
+    et un « git pull » ne crée plus de conflit sur settings.yaml."""
+    path = Path(path)
     with open(path, encoding="utf-8") as f:
-        return yaml.safe_load(f) or {}
+        data = yaml.safe_load(f) or {}
+    local = path.with_name("settings.local.yaml")
+    if path.name == "settings.yaml" and local.exists():
+        with open(local, encoding="utf-8-sig") as f:
+            data = _merge(data, yaml.safe_load(f) or {})
+    return data
+
+
+def _merge(base: dict, over: dict) -> dict:
+    """Fusion récursive : les dictionnaires sont fusionnés, toute autre valeur (listes comprises) remplacée."""
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
 
 
 def load_dotenv(root: Path = ROOT) -> list[str]:

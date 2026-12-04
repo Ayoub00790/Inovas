@@ -23,7 +23,10 @@ LOOPBACK_NAMES = {"localhost", "127.0.0.1", "::1"}
 def _catalog(settings: dict) -> tuple[list[str], dict[str, dict]]:
     m = settings.get("models") or {}
     llm = settings.get("llm", {})
-    local = list(dict.fromkeys([llm.get("local_model", "ollama/qwen2.5:7b"), *m.get("local", [])]))
+    # Modèles locaux : ceux de la liste, plus ceux réellement installés dans Ollama (ils tournent sur
+    # la machine, rien ne sort) : un « ollama pull » suffit pour qu'un modèle soit proposé.
+    installed = sorted(_ollama_installed(settings) or [])
+    local = list(dict.fromkeys([llm.get("local_model", "ollama/qwen2.5:7b"), *m.get("local", []), *installed]))
     cloud = {k: dict(v or {}) for k, v in (m.get("cloud") or {}).items()}
     default_cloud = llm.get("cloud_model")
     if default_cloud and default_cloud not in cloud:       # le modèle par défaut reste choisissable
@@ -52,8 +55,8 @@ def key_var(model: str) -> str | None:
 
 def describe(settings: dict) -> dict:
     """Ce que l'interface affiche : modèles, installés ou non, clé présente ou non, tarif."""
-    local, cloud = _catalog(settings)
     installed = _ollama_installed(settings)
+    local, cloud = _catalog(settings)
     live_cloud = settings.get("llm", {}).get("cloud_mode", "mock") == "live"
     llm = settings.get("llm", {})
     return {

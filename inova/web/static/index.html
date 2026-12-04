@@ -363,7 +363,6 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
     </div>
     <div class="navgroup"><p>Mesurer</p>
       <button class="tab" role="tab" data-tab="historique"><span class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span>Historique</button>
-      <button class="tab" role="tab" data-tab="evaluation"><span class="ic"><svg viewBox="0 0 24 24"><path d="M4 20h16"/><path d="M7 16v-5"/><path d="M12 16V6"/><path d="M17 16v-8"/></svg></span>Taux de fuite</button>
       <button class="tab" role="tab" data-tab="comparaison"><span class="ic"><svg viewBox="0 0 24 24"><path d="M4 6h16"/><path d="M4 12h10"/><path d="M4 18h13"/></svg></span>Comparaison des modèles</button>
     </div>
   </div>
@@ -537,19 +536,6 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
   <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h3 style="margin:0">Missions</h3><button class="btn ghost sm" id="h-refresh">Rafraîchir</button></div><div id="h-out" class="tw"></div></div>
 </section>
 
-<!-- =============================== 7. ÉVALUATION =============================== -->
-<section id="tab-evaluation" hidden>
-  <h2 class="sec">Taux de fuite de la passerelle</h2>
-  <p class="intro">Mesure sur un corpus de <b>56 cas étiquetés</b> (sorties nmap, nuclei, sqlmap, HTTP, JSON, configurations, journaux, texte libre, obfuscations). La <b>fuite effective</b> compte les valeurs qui seraient réellement sorties : un repli local empêche la sortie. Voir <code>docs/EVALUATION.md</code> pour la méthode et ses limites.</p>
-  <div class="card"><div class="row">
-    <label class="f" for="e-model" style="margin:0">Modèle spaCy français</label>
-    <select id="e-model" style="width:auto"></select>
-    <button class="btn" id="e-go">Lancer la mesure</button>
-    <span class="lock">Environ 10 secondes. Le résultat détaillé est enregistré dans <code>runs/</code>.</span>
-  </div></div>
-  <div id="e-out"></div>
-</section>
-
 <!-- =============================== 8. COMPARAISON DES MODÈLES =============================== -->
 <section id="tab-comparaison" hidden>
   <h2 class="sec">Comparaison des modèles</h2>
@@ -635,7 +621,7 @@ const routeCard = d => `<div class="route r-${d.route}"><span class="tag">${esc(
     ? `<p class="mono">complexité ${score01(d.complexity)} · sensibilité ${score01(d.sensitivity)}</p>` : ""}</div></div>`;
 
 /* ---------------- Onglets ---------------- */
-const TABS = ["tableau", "perimetre", "aiguillage", "passerelle", "mission", "rapport", "historique", "evaluation", "comparaison"];
+const TABS = ["tableau", "perimetre", "aiguillage", "passerelle", "mission", "rapport", "historique", "comparaison"];
 function show(tab) {
   if (!TABS.includes(tab)) tab = "tableau";
   $$(".tab").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === tab));
@@ -1279,64 +1265,6 @@ async function loadHistory() {
 }
 $("#h-refresh").addEventListener("click", loadHistory);
 
-/* ================= 7. ÉVALUATION ================= */
-async function loadModels() {
-  const {installed} = await api("/api/eval/models");
-  const SIZE = {fr_core_news_sm: "petit", fr_core_news_md: "moyen", fr_core_news_lg: "grand"};
-  // les trois tailles sont listées ; celles qui manquent indiquent la commande d'installation
-  $("#e-model").innerHTML = Object.keys(SIZE).map(m => installed.includes(m)
-    ? `<option value="${m}">${m} (${SIZE[m]})</option>`
-    : `<option value="${m}" disabled>${m} (${SIZE[m]}) : non installé, python -m spacy download ${m}</option>`).join("");
-  const first = Object.keys(SIZE).find(m => installed.includes(m));
-  if (first) $("#e-model").value = installed.includes("fr_core_news_md") ? "fr_core_news_md" : first;
-}
-// Fuite effective en premier (ce qui sortirait réellement), avec son effectif : « 0 % (0/67) »
-const rateOf = (rate, n, d) => `${pct(rate)}${d != null ? ` <span style="color:var(--muted)">(${n}/${d})</span>` : ""}`;
-function aggRow(name, a) {
-  return `<tr><td><b>${esc(name)}</b></td><td class="num">${a.cases}</td><td class="num">${a.secrets}</td>
-    <td class="num"><b>${rateOf(a.effective_rate, a.effective_leaks, a.secrets)}</b></td><td class="num">${rateOf(a.raw_rate, a.raw_leaks, a.secrets)}</td>
-    <td class="num">${pct(a.refused_rate)}</td><td class="num">${pct(a.overmask_rate)}</td></tr>`;
-}
-const DIFF_FR = {standard: "Cas standard", difficile: "Cas difficiles (pièges)"};
-$("#e-go").addEventListener("click", async () => {
-  const btn = $("#e-go"); btn.disabled = true; btn.innerHTML = `<span class="spin"></span>Mesure en cours…`;
-  try {
-    const r = await api("/api/eval", {model: $("#e-model").value});
-    const std = r.by_difficulty.standard || {}, dif = r.by_difficulty.difficile || {};
-    const kp = (cls, v, label) => `<div class="kpi ${cls}"><b>${v}</b><span>${label}</span></div>`;
-    const head = `<thead><tr><th></th><th class="num">Cas</th><th class="num">Valeurs</th><th class="num">Fuite effective</th><th class="num">Fuite brute</th><th class="num">Replis</th><th class="num">Sur-masquage</th></tr></thead>`;
-    const order = ["standard", "difficile"].filter(k => r.by_difficulty[k]);
-    const leaks = r.cases.filter(c => c.effective.length);
-    const lost = r.cases.filter(c => c.keep_lost.length);
-    $("#e-out").innerHTML = `<div class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
-        ${kp(std.effective_rate ? "k-bad" : "k-ok", rateOf(std.effective_rate, std.effective_leaks, std.secrets), "fuite effective — cas standard")}
-        ${kp("k-fail", rateOf(dif.effective_rate, dif.effective_leaks, dif.secrets), "fuite effective — cas difficiles (pièges)")}
-        ${kp("k-cloud", pct(r.overall.refused_rate), "textes refusés (repli local)")}
-        ${kp("k-ent", pct(r.overall.overmask_rate), "sur-masquage")}</div>
-      <div class="card mt"><h3>Comment lire ces chiffres</h3><ul class="reasons">
-        <li><b>Fuite effective</b> : valeurs sensibles qui seraient <b>réellement parties</b> au cloud. C'est le chiffre qui compte.</li>
-        <li><b>Fuite brute</b> : valeurs encore visibles dans le texte masqué, <b>avant</b> le contrôle final. Si la passerelle refuse l'envoi (repli local), elles ne sortent pas : la fuite brute est donc toujours supérieure ou égale à la fuite effective.</li>
-        <li><b>Cas difficiles</b> : 17 valeurs volontairement déguisées pour piéger la passerelle (base64, mot de passe épelé, IP en hexadécimal…). C'est pour eux que les données « secret » restent en local.</li>
-        <li><b>Modèle spaCy</b> : <code>fr_core_news_md</code> est retenu. Le grand modèle <code>lg</code>, 14 fois plus lourd, a été mesuré : pas mieux sur les cas standard, et une valeur difficile de plus lui échappe (<code>docs/EVALUATION.md</code>).</li>
-        <li><b>Limite</b> : le corpus a été écrit par l'équipe ; le 0 % est optimiste tant qu'il n'est pas confirmé sur un jeu indépendant.</li></ul></div>
-      <div class="grid g-2e">
-        <div class="card"><h3>Par difficulté <small>${esc(r.models.fr)}</small></h3><div class="tw"><table>${head}<tbody>
-          ${order.map(k => aggRow(DIFF_FR[k] || k, r.by_difficulty[k])).join("")}${aggRow("Ensemble", r.overall)}</tbody></table></div>
-          <h3 style="margin-top:18px">Valeurs qui seraient sorties</h3>${leaks.length ? `<div class="tw"><table><thead><tr><th>Cas</th><th>Catégorie</th><th>Difficulté</th><th>Valeurs</th></tr></thead><tbody>${
-            leaks.map(c => `<tr><td>${esc(c.id)}</td><td>${esc(c.category)}</td><td>${esc(c.difficulty)}</td><td class="mono">${esc(c.effective.join(" · "))}</td></tr>`).join("")}</tbody></table></div>`
-            : `<p class="ok">Aucune.</p>`}
-          ${lost.length ? `<h3 style="margin-top:18px">Masqués à tort</h3><p class="mono">${lost.map(c => esc(c.id + " : " + c.keep_lost.join(", "))).join("<br>")}</p>` : ""}
-        </div>
-        <div class="card"><h3>Par catégorie</h3><div class="tw"><table>${head}<tbody>${
-          Object.entries(r.by_category).map(([k, a]) => aggRow(k, a)).join("")}</tbody></table></div></div>
-      </div>
-      <div class="card" style="margin-top:18px"><h3>Détail des cas <small>${r.cases.length} cas · ${esc(r.saved_to || "")}</small></h3>${
-        r.cases.map(c => `<details class="real"><summary>${esc(c.id)} · ${esc(c.category)} · ${esc(c.difficulty)} ${
-          c.effective.length ? '<span class="chip c-bad">fuite</span>' : '<span class="chip c-ok">ok</span>'} ${c.sent ? "" : '<span class="chip c-warn">repli local</span>'}</summary><pre>${tokens(c.masked)}</pre></details>`).join("")}</div>`;
-  } catch (e) { $("#e-out").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
-  finally { btn.disabled = false; btn.textContent = "Lancer la mesure"; }
-});
-
 /* ================= 8. COMPARAISON DES MODÈLES ================= */
 let CMP = null;
 async function loadCompareTab() {
@@ -1463,7 +1391,7 @@ function renderCompare(out) {
 (async () => {
   show(location.hash.slice(1));
   try { await loadInfo(); } catch (e) { $("#status").innerHTML = `<div class="mode"><span class="dot"></span>Serveur local injoignable</div>`; }
-  loadScope().catch(() => {}); loadModels().catch(() => {});
+  loadScope().catch(() => {});
   updateRoute(); runMask();
   // une mission était peut-être en cours ou terminée (page rechargée) : on la retrouve
   try {
