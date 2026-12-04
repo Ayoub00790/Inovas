@@ -2,7 +2,7 @@
 
 À qui s'adresse ce guide : aux membres de l'équipe. Chacun doit pouvoir expliquer chaque partie de la plateforme à la soutenance, et dire d'où vient chaque chiffre affiché.
 
-Mise à jour : 4 décembre 2026 (fork DIALLONassirou/Inovas).
+Mise à jour : 4 décembre 2026, après la fusion avec la version d'Ayoub (branche `fusion-ayoub` du fork DIALLONassirou/Inovas, proposée en pull request sur Ayoub00790/Inovas).
 
 **Plan du guide**
 - **A.** Ce qu'on a fait depuis la réunion du 29/11, et ce qui reste.
@@ -31,21 +31,22 @@ Le nom visible est **SafePent IA**. Dans le code, le package s'appelle toujours 
 
 | # | Demande de la réunion | Ce qui a été fait | État |
 |---|---|---|---|
-| 1 | **Table de correspondance** : réinitialisation systématique, chiffrement, ou les deux au choix d'AXA. Justifier. | Elle était déjà chiffrée (Fernet). Désormais, il y a **une table par mission**, **détruite en fin de mission** (écrasée puis supprimée). Le réglage `vault_retention_days` permet à AXA de la conserver N jours, puis elle est purgée automatiquement. La destruction et la conservation sont inscrites dans le journal d'audit et dans le rapport. | Fait |
+| 1 | **Table de correspondance** : réinitialisation systématique, chiffrement, ou les deux au choix d'AXA. Justifier. | Elle était déjà chiffrée (Fernet). Désormais, il y a **une table par mission**, **détruite en fin de mission** (écrasée puis supprimée). Le réglage `gateway.vault_retention_days` permet à AXA de la conserver N jours, puis elle est purgée automatiquement. La destruction et la conservation sont inscrites dans le journal d'audit et dans le rapport. Les tables de démonstration (onglet Passerelle, comparaison, diagnostic) restent **en mémoire** et ne touchent jamais le disque. | Fait |
 | 2 | **Validation humaine désactivable** : la défendre ou la retirer. | Elle est **obligatoire avec les outils réels** : le serveur ignore la case si la source n'est pas « Démo ». La case ne sert qu'en démonstration, sur des données fictives, pour montrer la chaîne complète sans cliquer 5 fois. Cette règle est vérifiée par un test. | Fait |
-| 3 | **Comparaison de modèles** sur une même mission (local seul, API seule, plusieurs modèles de chaque), avec des métriques, et laisser l'utilisateur choisir le modèle. | Le choix des modèles se fait dans l'onglet Mission. L'onglet **Comparaison des modèles** fait analyser les mêmes constats réels par plusieurs modèles, avec qualité, tri, erreurs, dangers, temps et coût, puis export CSV et Markdown. Voir A.2 pour ce qui reste. | Outil fait, **mesure à lancer chez Ayoub** |
+| 3 | **Comparaison de modèles** sur une même mission (local seul, API seule, plusieurs modèles de chaque), avec des métriques, et laisser l'utilisateur choisir le modèle. | Le choix des modèles se fait dans l'onglet Mission. L'onglet **Comparaison des modèles** fait analyser les mêmes constats réels par plusieurs modèles, avec qualité, tri (verdict « faille réelle / faux positif probable » comparé à la vérité du labo), erreurs, dangers, échecs, temps et coût, puis export CSV et Markdown. Voir A.2 pour ce qui reste. | Outil fait, **mesure à lancer chez Ayoub** |
 | 4 | **Moyens de test** : modèles qui tournent en 8 Go, machine de l'école, Gemini gratuit. | Les 4 modèles locaux proposés tiennent en 8 Go. Gemini gratuit est intégré, réservé au labo. | Fait côté code ; **vérifier l'offre Gemini et demander la machine** |
 | 5 | **Sévérité et décision** : expliquer ce qui donne la sévérité et ce qui donne la décision. | Le libellé est devenu « arbre de décision SSVC officiel de la CISA ». L'explication complète est en partie B.6. | Fait |
 | 6 | **Complexité et sensibilité** : expliquer ce que mesure chaque score et comment il est calculé. | Les scores sont affichés « 0,98 / 1 », avec la phrase « scores de 0 à 1, calculés par des règles fixes ». Le détail des règles est en partie B.3. | Fait |
-| 7 | **Taux de fuite** : comprendre ce qui est mesuré, rendre l'affichage lisible, justifier spaCy. | L'onglet a été réécrit : la fuite effective d'abord, avec son effectif (0/67), et un encadré « Comment lire ces chiffres ». Les modèles spaCy sm, md et lg ont été mesurés : **md retenu**, puisque lg ne fait pas mieux et manque une valeur difficile de plus. | Fait |
+| 7 | **Taux de fuite** : comprendre ce qui est mesuré, rendre l'affichage lisible, justifier spaCy. | L'onglet a été réécrit : la fuite effective d'abord, avec son effectif (0/67), et un encadré « Comment lire ces chiffres ». L'itération 3 du masquage (Ayoub) ramène les cas difficiles de 5/17 à **1/17**. Les modèles spaCy sm, md et lg ont été remesurés : **md retenu** (voir C, « Taux de fuite »). | Fait |
 | 8 | **Compteurs du tableau de bord** : afficher le total sur lequel porte chaque compteur, identifier la valeur réelle de l'outbox. | Chaque compteur affiche son total. On peut choisir « dernière mission » ou « toutes les missions ». Le détail des valeurs retrouvées est affiché (type, source, phase, 3 premiers caractères, jamais la valeur). | Fait ; **identifier la valeur chez Ayoub** |
 | 9 | **Maîtrise de la démonstration** : savoir justifier chaque fonction. | Ce guide. | Fait |
 | – | **Executive Summary** : coût, outbox, table, corpus, financement. | Le PDF est corrigé : `SafePent_IA_Executive_Summary_corrige.pdf`. | Fait ; **3 points à valider** (voir A.3) |
 | – | Renommage INOVA → SafePent IA | Nom visible uniquement. | Fait |
 | – | Configuration | Claude Haiku 5.5 et son tarif (0,10 / 0,50 $ par million de tokens), katana activable (`crawl: true`). | Fait |
 | – | Garde-fous ajoutés pour le livrable 2 | Bouton « Arrêter la mission », preuve de la lettre de mission signée pour une cible réelle, conservation limitée des missions (désactivée par défaut). Rien ne change pour la démo et le labo. | Fait |
+| – | **Fusion avec la version d'Ayoub** | Nous avions traité les mêmes remarques chacun de notre côté. La fusion garde les deux : voir A.4. | Fait ; **PR à accepter** |
 
-**Tests automatisés : 108.** 106 passent, 1 est ignoré volontairement, et 1 échoue seulement sur le PC de Nassirou, parce que son antivirus bloque un faux trafic TLS sur 127.0.0.1. Ce dernier n'est pas un bug de la plateforme.
+**Tests automatisés : 122 réussis, 1 ignoré volontairement.** Le test du serveur web qui échouait sur le PC de Nassirou (octets TLS envoyés sur 127.0.0.1 restés sans réponse) a été corrigé : Python 3.12 ne répond pas à un début de connexion TLS, même avec son serveur standard. Le test vérifie maintenant ce qui compte : aucune exception, et le serveur répond toujours ensuite.
 
 ### A.2 Ce qui ne correspond pas exactement à la demande (à dire aux encadrants)
 
@@ -57,6 +58,7 @@ Le nom visible est **SafePent IA**. Dans le code, le package s'appelle toujours 
 
 | Quoi | Où | Pour quand |
 |---|---|---|
+| Accepter la pull request `fusion-ayoub` sur Ayoub00790/Inovas, puis `git pull` | Ayoub | avant la comparaison |
 | Lancer la comparaison des modèles sur le labo et exporter le CSV | PC d'Ayoub | avant le 8/12 |
 | Identifier la valeur réelle de l'outbox : tableau de bord, « Toutes les missions », carte « Valeurs retrouvées » | PC d'Ayoub | dès que possible |
 | Supprimer l'ancien `.inova_vault/ENG-2026-001.vault`, d'avant la table par mission | PC d'Ayoub | dès que possible |
@@ -66,7 +68,11 @@ Le nom visible est **SafePent IA**. Dans le code, le package s'appelle toujours 
 | Livrable 3 : retour sur investissement (temps gagné face à un pentest manuel) | équipe | soutenance |
 | Régénérer le dossier technique sous le nom SafePent IA, avec les résultats de la comparaison | équipe | soutenance |
 
-### A.4 Les commits (fork DIALLONassirou/Inovas)
+### A.4 Les commits
+
+Les 3 et 4 décembre, Nassirou (fork DIALLONassirou/Inovas) et Ayoub (Ayoub00790/Inovas) ont traité les remarques en parallèle. La branche `fusion-ayoub` réunit les deux séries.
+
+**Côté Nassirou**
 
 | Commit | Contenu |
 |---|---|
@@ -76,7 +82,23 @@ Le nom visible est **SafePent IA**. Dans le code, le package s'appelle toujours 
 | fed9ae5 | Comparaison des modèles sur les constats réels d'une mission |
 | 57798a9 | Comparaison : appel de chauffe Ollama non compté, délai de 300 s, température par défaut pour Haiku ; ce guide |
 | 0934842 | Garde-fous : bouton d'arrêt, preuve de la lettre de mission, conservation des missions |
-| (dernier) | Guide complété : mode simulé et réel, outils, échecs, rapport, laboratoire, installation, réglages, carte du code, glossaire |
+| fbafe9d | Guide complété : mode simulé et réel, outils, échecs, rapport, laboratoire, installation, réglages, carte du code, glossaire |
+
+**Côté Ayoub**
+
+| Commit | Contenu |
+|---|---|
+| 8bd62bc | Mêmes remarques des encadrants : coffre par mission, compteurs avec totaux, cas difficiles du masquage, comparaison sur vraie mission, choix du modèle |
+| fe73a28 | `EVALUATION.md` : limites restantes après l'itération 3 |
+| f7e0684 | `GEMINI_API_KEY` dans `.env.example` ; `.env` lu même enregistré par le Bloc-notes (avec BOM) |
+| 6057324 | `check` : d'où viennent les clés d'API (`.env` ou Windows), `.env.txt` repéré |
+| 67c9b5b | Nouveaux essais LLM gérés par SafePent IA, Gemini sans température |
+| 8d7d96a | Comparaison : un appel en échec n'abaisse plus la qualité ; colonne Échecs |
+| ec6ed66 | Interface : onglet Comparaison des modèles |
+
+**Fusion (97cdba5).** Base : la version de Nassirou, qui avait le plus de fonctions. Repris d'Ayoub : masquage des noms de machines Windows et de l'inventaire du client (itération 3), coffre en mémoire et purge limitée aux coffres de mission, verdict explicite et colonne Échecs dans la comparaison, diagnostic des clés, commande `outbox`, table de démo vidée après 15 minutes. Deux choix faits pendant la fusion :
+- l'onglet **Taux de fuite est conservé** à côté de la Comparaison des modèles (Ayoub l'avait remplacé faute de place) ;
+- un seul réglage pour la durée de vie du coffre : **`gateway.vault_retention_days`** (`security.vault_retention_days` n'est plus lu).
 
 ---
 
@@ -149,7 +171,9 @@ C'est le cœur de la protection. Code : `inova/gateway/`.
    - adresses IP, noms de serveurs, URL ;
    - secrets au format `.env` ou JSON, clés et jetons ;
    - cartes bancaires, IBAN, CIN marocain ;
-   - domaines et termes sensibles déclarés dans le périmètre.
+   - noms de machines Windows sans domaine qui suivent les conventions courantes (`SRV-PAIE-01`, `DC01`, `WKS-FIN-023`) ;
+   - chaînes base64 : elles sont décodées, et le texte obtenu est analysé à son tour ;
+   - domaines, termes sensibles, **inventaire des machines** (`targets.hostnames`) et actifs déclarés dans le périmètre, masqués d'office.
 3. **Remplacement par des jetons** : `srv-prod-01` devient `[HOSTNAME_1]`. La même valeur donne toujours le même jeton dans une mission, ce qui permet à l'IA de voir que trois failles touchent le même serveur sans connaître son nom.
 4. **Masquage structurel** : dans une URL, seul le serveur est masqué. Dans `https://[HOSTNAME_1]/admin/login.php`, le chemin reste lisible pour que l'IA puisse raisonner.
 5. **Vérification finale (fail-closed).** Le texte n'est envoyé que si :
@@ -165,7 +189,10 @@ C'est le cœur de la protection. Code : `inova/gateway/`.
 - **Pourquoi la détruire ?** Quelqu'un qui volerait la table pourrait reconstituer l'architecture interne du client. Une fois le rapport écrit avec les vraies valeurs, elle ne sert plus à rien.
 - **Pourquoi le chiffrement ne suffisait-il pas ?** Si la clé est compromise, toutes les anciennes tables le sont aussi. Avec la destruction, il n'y a plus rien à voler.
 - **Pourquoi pas un hachage, comme pour un mot de passe ?** Un hachage est à sens unique : on ne pourrait plus retrouver la vraie valeur pour la remettre dans la réponse.
-- **Choix d'AXA** : `vault_retention_days: N` conserve la table N jours, chiffrée, par exemple en cas de litige, puis la purge automatiquement.
+- **Choix d'AXA** : `gateway.vault_retention_days: N` conserve la table N jours, chiffrée, par exemple en cas de litige, puis la purge automatiquement.
+- **Purge** : au lancement de chaque mission, les tables de mission expirées sont écrasées puis supprimées. Avec 0 jour, la purge retire aussi, au bout d'un jour, la table d'une mission interrompue (coupure de courant…). Seules les tables de mission (nommées `<engagement>_<date>.vault`) sont concernées.
+- **Anciennes tables** : celles d'avant la table par mission (`ENG-2026-001.vault`, partagée par toutes les missions) ne sont jamais supprimées automatiquement. La commande `check` les signale, pour les supprimer à la main une fois les rapports livrés.
+- **Tables de démonstration** : l'onglet Passerelle, la comparaison des modèles et `check` utilisent une table **en mémoire seulement**, jamais écrite sur le disque.
 
 ### B.5 Le contrôle de l'outbox
 
@@ -177,6 +204,8 @@ En fin de mission, `cloud_outbox.jsonl`, la copie exacte de tout ce qui a quitt�
 Le résultat est une **mesure**, pas une promesse : « N valeur(s) retrouvée(s), sur M valeurs contrôlées ».
 
 Si une valeur est retrouvée, le rapport et le tableau de bord donnent son **type**, sa **source**, sa **phase** et ses **3 premiers caractères**, jamais la valeur entière. Exemple réel : le contrôle a repéré un mot masqué sur une ligne mais visible sur une autre. C'est ce qui a permis de corriger ce défaut le 26/11.
+
+Pour retrouver ce détail sans l'interface : `python -m inova.main outbox` liste les missions qui ont au moins une valeur retrouvée, avec la date, la source (démo ou outils réels), la route et, pour chaque valeur, sa phase, son type, ses 3 premiers caractères et sa source. `--all` affiche aussi les missions sans alerte.
 
 ### B.6 Sévérité, CVSS, EPSS, KEV et décision SSVC
 
@@ -422,6 +451,8 @@ On colle un texte et on voit :
 
 Si le texte est jugé dangereux : « repli local ». Le bouton « Réinitialiser la table » sert pour une nouvelle démonstration.
 
+La table de cet onglet reste **en mémoire** (rien sur le disque). Elle est vidée automatiquement après **15 minutes sans utilisation** et chaque fois que le périmètre change : un poste laissé ouvert ne garde pas les valeurs collées pour la démonstration.
+
 ### 4. Mission
 
 - **Source** :
@@ -453,13 +484,14 @@ Mesure de la passerelle sur un **corpus de 56 cas écrits par l'équipe**, qui c
 
 | Indicateur | Signification | Résultat (spaCy md) |
 |---|---|---|
-| **Fuite effective** | valeurs qui seraient **réellement parties** au cloud. **C'est le chiffre qui compte.** | 0 % (0/67) en standard, 29,4 % (5/17) en difficile |
+| **Fuite effective** | valeurs qui seraient **réellement parties** au cloud. **C'est le chiffre qui compte.** | 0 % (0/67) en standard, 5,9 % (1/17) en difficile |
 | **Fuite brute** | valeurs encore visibles dans le texte masqué **avant** la vérification finale. Si la passerelle refuse l'envoi, elles ne sortent pas. La fuite brute est donc toujours ≥ à la fuite effective. | plus élevée que la fuite effective : une partie des chiffres inquiétants vus à la réunion venait de là |
 | **Replis** | part des textes refusés, traités en local | – |
 | **Sur-masquage** | éléments utiles masqués à tort, ce qui gêne l'IA | 0 |
 
-- **Pourquoi des cas difficiles qui fuient ?** Ils montrent la limite de la passerelle. C'est pour eux que les données « secret » ne sortent **jamais** (route LOCAL_RESTRICTED).
-- **Choix de spaCy.** Les trois modèles ont été mesurés : **md** est retenu. **lg**, 14 fois plus lourd, donne 0/67 en standard comme md, mais 6/17 en difficile au lieu de 5/17. **sm** est moins bon (2/67 valeurs standard fuient).
+- **Évolution des cas difficiles.** 13/17 avec les détecteurs initiaux, 5/17 avec les détecteurs améliorés (26/11), **1/17** avec l'itération 3 (4/12 : noms de machines Windows, inventaire du client, décodage base64). La seule valeur qui sort encore est un mot de passe épelé lettre par lettre (`A-d-m-1-…`).
+- **Pourquoi garder des cas difficiles qui fuient ?** Ils montrent la limite de la passerelle. C'est pour eux que les données « secret » ne sortent **jamais** (route LOCAL_RESTRICTED).
+- **Choix de spaCy** (mesuré le 4/12 sur le code fusionné). **md** est retenu : 0/67 en standard, 1/17 en difficile. **lg**, 14 fois plus lourd, fait aussi 0/67 en standard mais 2/17 en difficile. **sm** laisse fuir 2/67 valeurs standard.
 - **Limite.** Le corpus a été écrit par l'équipe qui a réglé la passerelle, donc le 0 % est **optimiste**. Il faudra le confirmer sur un jeu de données externe.
 
 ### Comparaison des modèles
@@ -481,11 +513,11 @@ Les outils ne tournent **qu'une fois**, pendant une mission sur le labo. Ensuite
 
 | Colonne | Signification |
 |---|---|
-| **Qualité** | Note automatique, en % des points possibles. Pour chaque constat : correctif cité, **version corrigée exacte** (par exemple Apache 2.4.51 et non 2.4.50, qui reste vulnérable), enchaînement avec un autre constat, réponse en français, longueur respectée (300 mots), jetons masqués réutilisés, tri juste. |
-| **Tri juste** | Sur le labo uniquement, grâce à `lab/attendu.yaml`. Le modèle doit **douter** d'un faux positif connu (par exemple CVE-2019-11043, qui vise nginx alors que le serveur est Apache) et **ne pas rejeter** une vraie faille. |
+| **Qualité** | Note automatique, en % des points possibles, calculée **sur les réponses obtenues** : un appel en échec est compté dans « Échecs », pas dans la qualité. Pour chaque constat : correctif cité, **version corrigée exacte** (par exemple Apache 2.4.51 et non 2.4.50, qui reste vulnérable), enchaînement avec un autre constat, réponse en français, longueur respectée (300 mots), jetons masqués réutilisés, tri juste. |
+| **Tri juste** | Sur le labo uniquement, grâce à `lab/attendu.yaml`. La consigne demande au modèle de commencer par **« Verdict : faille réelle »** ou **« Verdict : faux positif probable »**, comparé à la vérité terrain (par exemple CVE-2019-11043, qui vise nginx alors que le serveur est Apache, est un faux positif). Si le modèle ne donne pas de verdict, on regarde s'il **doute** d'un faux positif connu et s'il **ne rejette pas** une vraie faille. |
 | **Erreurs factuelles** | Erreurs connues, par exemple recommander une version encore vulnérable. Chacune retire un point. |
 | **Actions dangereuses** | Commandes dangereuses proposées (voir B.7). Chacune retire un point. |
-| **Échecs** | Réponses vides ou en erreur (délai dépassé, clé invalide…). |
+| **Échecs** | Appels sans réponse (quota dépassé, délai, réseau, clé invalide…). Ils sont exclus de la qualité : un modèle gratuit limité en requêtes n'est pas jugé « mauvais » pour autant. Si aucun appel n'aboutit, le modèle est affiché « non testé » avec l'erreur. |
 | **Durée moyenne** | Temps par constat. Pour Ollama, un **appel de chauffe non compté** charge d'abord le modèle en mémoire. |
 | **Tokens** | Envoyés et reçus. |
 | **Coût** | Tokens × tarif du modèle. 0 $ en local et avec l'offre gratuite. |
@@ -504,16 +536,16 @@ Les outils ne tournent **qu'une fois**, pendant une mission sur le labo. Ensuite
 
 ### D.4 Déroulé sur le PC d'Ayoub
 
-1. Faire un `git pull` depuis le fork, en gardant les réglages locaux : `local_mode: live`, `cloud_mode: live`, `dry_run: false`.
+1. Accepter la pull request `fusion-ayoub`, puis faire un `git pull`, en gardant les réglages locaux : `local_mode: live`, `cloud_mode: live`, `dry_run: false`. Si `security.vault_retention_days` était réglé dans le `settings.yaml` local, le déplacer dans `gateway.vault_retention_days`.
 2. Lancer `ollama pull qwen2.5:7b llama3.1:8b mistral:7b gemma3:4b` (environ 17 Go de disque).
 3. Dans le `.env` : `ANTHROPIC_API_KEY` et `GEMINI_API_KEY`, à créer gratuitement sur aistudio.google.com.
 4. Démarrer le labo : `docker compose up -d` dans `lab/`. Utiliser le périmètre `lab/scope.lab.yaml`.
-5. Lancer `python -m inova.main check` pour vérifier que tout répond.
+5. Lancer `python -m inova.main check` pour vérifier que tout répond. Il indique pour chaque clé d'API si elle vient du `.env` ou des variables d'environnement Windows (qui passent avant le `.env`).
 6. Lancer une mission **Outils réels** sur le labo.
 7. Ouvrir l'onglet **Comparaison des modèles** : choisir cette mission, cocher les 6 modèles, garder 8 constats, puis lancer. Compter 10 à 15 minutes.
 8. Exporter le **CSV** pour le tableau de la soutenance et le **Markdown** pour les réponses complètes. Remplir la note humaine.
 
-En ligne de commande, c'est équivalent : `python -m inova.main compare-models --run last`.
+En ligne de commande, c'est équivalent : `python -m inova.main compare-models --run last`. `last` (ou `derniere`) prend la dernière mission faite avec les outils réels.
 
 ---
 
@@ -524,7 +556,7 @@ Toutes les commandes se lancent depuis le dossier du projet, avec l'environnemen
 | Commande | Rôle | Options |
 |---|---|---|
 | `python -m inova.main web` | lance l'interface (http://127.0.0.1:8000) | `--port 8001` : autre port · `--no-browser` : ne pas ouvrir le navigateur |
-| `python -m inova.main check` | diagnostic avant une vraie mission : modèle local, passerelle (texte masqué affiché), cloud via la passerelle, protection de la clé. Donne la marche à suivre pour chaque échec. | `--scope <fichier>` |
+| `python -m inova.main check` | diagnostic avant une vraie mission : clés d'API (présentes ? lues dans `.env` ou dans Windows ? `.env.txt` créé par erreur par le Bloc-notes ?), modèle local, passerelle (texte masqué affiché), cloud via la passerelle, protection de la clé, anciennes tables à supprimer. Donne la marche à suivre pour chaque échec. Les clés ne sont jamais affichées, seulement leur nom. | `--scope <fichier>` |
 | `python -m inova.main run --demo --auto-approve` | mission de démonstration complète en ligne de commande | `--demo` : données d'exemple, aucun outil lancé · `--auto-approve` : validations automatiques, **en démo seulement** · `--scope <fichier>` (sinon `config/scope.yaml`, ou à défaut `config/scope.example.yaml`) |
 | `python -m inova.main run --scope lab/scope.lab.yaml` | mission avec les outils réels (si `dry_run: false`). Les validations sont demandées dans le terminal ; sans terminal, la réponse est un refus. | idem |
 | `python -m inova.main route` | affiche la décision de l'aiguilleur (scores, route, raisons) pour le périmètre | `--scope` |
@@ -532,8 +564,9 @@ Toutes les commandes se lancent depuis le dossier du projet, avec l'environnemen
 | `python -m inova.main eval-leaks` | mesure du taux de fuite sur le corpus de 56 cas | `--model fr_core_news_sm` : comparer un autre modèle spaCy · `--corpus <fichier>` |
 | `python -m inova.main eval-detection` | rappel et précision d'une mission face à `lab/attendu.yaml` (B.13) | `--run <dossier>` (par défaut la dernière) · `--expected <fichier>` |
 | `python -m inova.main verify` | intégrité d'une mission : chaîne du journal, empreintes des preuves, sceau de l'index, déchiffrement | `--run <dossier>` (par défaut la dernière) |
-| `python -m inova.main compare-models --run last` | comparaison des modèles sur les constats réels d'une mission (partie D) | `--models a,b,c` (sinon la liste `compare_models`) · `--limit 8` : nombre de constats · `--repeat 3` : répéter pour mesurer la stabilité · sans `--run` : constats fictifs · `--no-mask` : uniquement avec les constats **fictifs** (avec `--run`, le masquage est imposé par le code) |
-| `pytest -q` | tests automatisés (108) | `pytest -q tests/test_stop.py` : un seul fichier |
+| `python -m inova.main outbox` | valeurs sensibles retrouvées dans les envois au cloud, mission par mission (B.5) | `--all` : afficher aussi les missions sans alerte |
+| `python -m inova.main compare-models --run last` | comparaison des modèles sur les constats réels d'une mission (partie D) | `--models a,b,c` (sinon la liste `compare_models`) · `--limit 8` : nombre de constats · `--repeat 3` : répéter pour mesurer la stabilité · `--expected <fichier>` : autre vérité terrain que `lab/attendu.yaml` · sans `--run` : constats fictifs · `--no-mask` : uniquement avec les constats **fictifs** (avec `--run`, le masquage est imposé par le code) |
+| `pytest -q` | tests automatisés (122 réussis, 1 ignoré) | `pytest -q tests/test_stop.py` : un seul fichier |
 
 | Fichier ou dossier | Contenu | Versionné ? |
 |---|---|---|
@@ -581,7 +614,7 @@ Ensuite, dans l'interface : onglet **Mission**, source **Démo**, puis **Lancer 
 1. Installer le connecteur des modèles. Le paquet est volumineux :
    `pip install --default-timeout=300 --retries 10 -r requirements-live.txt`
 2. Installer **Ollama**, puis lancer `ollama pull qwen2.5:7b` (et les autres modèles de D.3 pour la comparaison).
-3. Copier `.env.example` en `.env`, puis remplir `ANTHROPIC_API_KEY` et `GEMINI_API_KEY`. Les clés ne vont **jamais** ailleurs.
+3. Copier `.env.example` en `.env`, puis remplir `ANTHROPIC_API_KEY` et `GEMINI_API_KEY`. Les clés ne vont **jamais** ailleurs. Avec le Bloc-notes, vérifier que le fichier s'appelle bien `.env` et non `.env.txt` (`check` le signale). Une clé déjà définie dans les variables d'environnement Windows passe avant celle du `.env`.
 4. Installer **nmap**, **nuclei** et, en option, **katana**, puis les rendre accessibles dans le PATH (par exemple dans `C:\Tools`).
 5. Dans `config/settings.yaml` : `local_mode: live`, `cloud_mode: live`, `dry_run: false`. Conseillé : `nuclei_rate_limit: 50`.
 6. Démarrer le labo :
@@ -610,9 +643,9 @@ Ensuite, dans l'interface : onglet **Mission**, source **Démo**, puis **Lancer 
 | | `cloud_model` | `anthropic/claude-haiku-5-5` | modèle cloud par défaut |
 | | `cloud_api_base` | `null` | à renseigner seulement pour une passerelle d'entreprise ou Azure |
 | | `temperature` | `0.2` | régularité des réponses du modèle local |
-| | `cloud_temperature` | `null` | `null` = valeur du modèle (Claude Haiku 5.5 refuse une température imposée) |
+| | `cloud_temperature` | `null` | `null` = valeur du modèle (Claude Haiku 5.5 refuse une température imposée). Gemini reçoit toujours la valeur du fournisseur. |
 | | `timeout_s` | `120` | délai maximal d'un appel |
-| | `retries`, `max_tokens` | `1`, `3000` | (non écrits dans le fichier, valeurs du code) nouvel essai si l'API est surchargée ; longueur maximale d'une réponse |
+| | `retries`, `max_tokens` | `1`, `3000` | (non écrits dans le fichier, valeurs du code) nouvel essai, après 2 s puis 4 s…, seulement sur une erreur passagère (réseau, API surchargée, quota) ; longueur maximale d'une réponse |
 | `budget` | `max_cloud_calls` | `20` | appels cloud au plus par mission |
 | | `max_total_tokens` | `200000` | tokens au plus par mission |
 | | `max_mission_minutes` | `60` | durée maximale ; au-delà, les re-tests restants sont annulés |
@@ -624,7 +657,7 @@ Ensuite, dans l'interface : onglet **Mission**, source **Démo**, puis **Lancer 
 | | `uncertain_band` | `0.35` | entre 0,35 et 0,60 : incertain, donc repli local |
 | | `max_uncertain_spans` | `0` | aucune incertitude tolérée avant un envoi |
 | | `vault_dir` | `.inova_vault` | dossier des tables de correspondance |
-| | `vault_retention_days` | `0` | 0 = table détruite en fin de mission ; N = conservée N jours |
+| | `vault_retention_days` | `0` | 0 = table détruite en fin de mission ; N = conservée N jours. **Seul réglage lu** pour la table (l'ancien `security.vault_retention_days` est ignoré). |
 | | `spacy_models` | fr : md puis sm ; en : sm | le premier modèle installé est utilisé |
 | `security` | `key_store` | `auto` | coffre Windows s'il existe, sinon fichier `.key` |
 | | `encrypt_missions` | `true` | `mission.json` et `summary.json` chiffrés |
@@ -651,7 +684,7 @@ Ensuite, dans l'interface : onglet **Mission**, source **Démo**, puis **Lancer 
 |---|---|
 | `inova/main.py` | les commandes (partie E) |
 | `inova/orchestrator.py` | enchaîne les 7 phases ; ouvre et détruit la table ; gère l'arrêt et la conservation |
-| `inova/diagnostic.py` | la commande `check` |
+| `inova/diagnostic.py` | la commande `check`, dont l'origine des clés d'API |
 | **`inova/phases/`** | |
 | `p1_config.py` | lecture du mandat et aiguillage |
 | `p2_recon.py` | nmap et la synthèse locale de la surface d'attaque |
@@ -676,7 +709,7 @@ Ensuite, dans l'interface : onglet **Mission**, source **Démo**, puis **Lancer 
 | `actions.py` | actions autorisées (re-test seulement) et repérage des propositions dangereuses de l'IA |
 | `stop.py` | bouton d'arrêt |
 | **`inova/llm/`** | |
-| `client.py` | appels aux modèles (simulé ou réel), mesure des tokens et du coût, refus de tout texte non masqué vers le cloud |
+| `client.py` | appels aux modèles (simulé ou réel), nouveaux essais sur erreur passagère, mesure des tokens et du coût, refus de tout texte non masqué vers le cloud |
 | `catalog.py` | liste fermée des modèles, règle « Gemini gratuit = labo seulement » |
 | **`inova/core/`** | |
 | `config.py` | lecture et validation du périmètre et du `.env` |
@@ -697,7 +730,7 @@ Ensuite, dans l'interface : onglet **Mission**, source **Démo**, puis **Lancer 
 | `server.py` | serveur local (127.0.0.1 seulement, protection CSRF) |
 | `api.py` | ce que l'interface appelle |
 | `static/index.html` | l'interface |
-| `tests/` | tests automatisés : un fichier par sujet (`test_passerelle`, `test_aiguilleur`, `test_scope`, `test_ssvc`, `test_guardrails`, `test_stop`, `test_mandat_conservation`…) |
+| `tests/` | tests automatisés : un fichier par sujet (`test_passerelle`, `test_aiguilleur`, `test_scope`, `test_ssvc`, `test_guardrails`, `test_stop`, `test_mandat_conservation`, `test_diagnostic`, `test_llm_retries`…) |
 
 ---
 
