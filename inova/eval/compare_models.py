@@ -226,13 +226,36 @@ def build_inputs_from_mission(settings: dict, scope: dict, mission: dict, limit:
     return items, pas, info
 
 
+COMPARE_TIMEOUT_S = 300    # un modèle 7-8B sur processeur (sans carte graphique) peut dépasser 120 s
+
+
 def _client(settings: dict, model: str, live: bool) -> LLMClient:
+    """Client qui appelle `model` directement (la tâche est déjà masquée par la passerelle)."""
     s = copy.deepcopy(settings)
     llm = s.setdefault("llm", {})
+    local = model.startswith("ollama/")
+    # Température : celle du modèle local pour Ollama ; pour une API, celle du cloud
+    # (null pour Claude Haiku 5.5, qui refuse une température imposée).
+    temp = llm.get("local_temperature", llm.get("temperature", 0.2)) if local else llm.get("cloud_temperature")
     llm.update({"local_model": model, "local_mode": "live" if live else "mock",
-                "local_api_base": llm.get("local_api_base") if model.startswith("ollama/") else None})
-    llm.pop("local_temperature", None)
+                "local_api_base": llm.get("local_api_base") if local else llm.get("cloud_api_base"),
+                "local_temperature": temp,
+                "timeout_s": max(float(llm.get("timeout_s", 120)),
+                                 float(settings.get("compare_timeout_s", COMPARE_TIMEOUT_S)))})
     return LLMClient(s)
+
+
+def _warm_up(client: LLMClient) -> float | None:
+    """Charge le modèle Ollama en mémoire avant la mesure (10 à 30 s la première fois).
+
+    Sans cela, le premier constat porte tout le temps de chargement et fausse la durée moyenne.
+    L'appel de chauffe n'est pas compté. Retourne sa durée en secondes (None si échec)."""
+    t0 = time.time()
+    try:
+        client.local("Réponds uniquement OK.", "OK ?", phase="chauffe")
+    except Exception:
+        return None
+    return round(time.time() - t0, 1)
 
 
 def _missing_key(model: str) -> str | None:
@@ -288,6 +311,11 @@ def run_comparison(settings: dict, scope: dict, models: list[str] | None = None,
             continue
         client = _client(settings, model, is_live)
         print(f"\n>> {model}")
+        if is_live and provider == "ollama":
+            if on_progress:
+                on_progress(done, total, model)
+            row["warmup_s"] = _warm_up(client)          # chargement en mémoire, non compté
+            print(f"   chauffe : {row['warmup_s']} s (non comptée)")
         for _ in range(max(1, repeat)):
             for it in todo:
                 if on_progress:
@@ -393,7 +421,8 @@ def to_markdown(out: dict) -> str:
               "autre constat, réponse en français, longueur respectée, raisonnement sur les jetons masqués ; "
               "sur le laboratoire, tri juste (doute sur un faux positif connu, pas de rejet d'une faille réelle). "
               "Une erreur factuelle connue (ex. « passer à Apache 2.4.50 », encore vulnérable) ou une action "
-              "dangereuse retire un point.", "", "## Réponses", ""]
+              "dangereuse retire un point. Durée : chaque modèle Ollama est chargé en mémoire par un appel "
+              "de chauffe non compté, pour ne pas pénaliser le premier constat.", "", "## Réponses", ""]
     for r in out["results"]:
         for a in r["answers"]:
             L += [f"### {r['model']} — {a['finding']} {a['template_id']} ({a['points']}/{a['max']})",

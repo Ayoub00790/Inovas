@@ -89,3 +89,32 @@ def test_cout_d_un_modele_payant(settings, scope):
         {"error": None, "points": 1, "max": 2, "errors": [], "dangerous": [], "words": 10, "latency_ms": 1000,
          "prompt_tokens": 1_000_000, "completion_tokens": 200_000, "triage_ok": None}]}
     assert _aggregate(row, (0.10, 0.50))["cost_usd"] == 0.2
+
+
+def test_temperature_et_delai_par_modele(settings):
+    from inova.eval.compare_models import COMPARE_TIMEOUT_S, _client
+    haiku = _client(settings, "anthropic/claude-haiku-5-5", live=True)
+    assert haiku.local_temperature is None             # Haiku 5.5 refuse une température imposée
+    assert haiku.local_api_base == settings["llm"].get("cloud_api_base")
+    qwen = _client(settings, "ollama/qwen2.5:7b", live=True)
+    assert qwen.local_temperature == settings["llm"]["temperature"]
+    assert qwen.local_api_base == settings["llm"]["local_api_base"]
+    assert qwen.timeout >= COMPARE_TIMEOUT_S              # modèle lent sur processeur : pas d'échec à 120 s
+
+
+def test_chauffe_ollama_non_comptee(settings, scope, monkeypatch):
+    from inova.llm.client import LLMClient
+    seen = []
+
+    def fake_local(self, system, user, phase=""):
+        seen.append(phase)
+        self.calls.append({"latency_ms": 30000 if phase == "chauffe" else 1000,
+                           "prompt_tokens": 10, "completion_tokens": 10, "estimated": False})
+        return "Mettre à jour vers 2.4.51 ; enchaînement avec F-001 sur le serveur pour la direction."
+
+    monkeypatch.setattr(LLMClient, "local", fake_local)
+    out = run_comparison(settings, scope, ["ollama/qwen2.5:7b"], live=True, save=False)
+    r = out["results"][0]
+    assert seen[0] == "chauffe" and seen.count("chauffe") == 1
+    assert len(r["answers"]) == 4 and r["avg_latency_s"] == 1.0    # la chauffe (30 s) n'est pas comptée
+    assert r["warmup_s"] is not None
