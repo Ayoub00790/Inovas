@@ -131,11 +131,12 @@ Enseignements :
 
 ## Limites restantes (assumées, à présenter dans le mémoire)
 
-| Cas | Pourquoi il fuit encore | Piste |
+| Cas | État au 4 décembre | Piste |
 |---|---|---|
-| Nom d'hôte Windows sans domaine (`SRV-PAIE-01`) | indiscernable d'un code produit sans contexte ; un motif large masquerait aussi les CVE | inventaire des hôtes du client dans la deny-list du périmètre |
-| Identifiants encodés en base64 sans préfixe `Basic` | une chaîne base64 isolée ressemble à n'importe quel jeton | décodage + re-analyse des chaînes base64 |
-| Mot de passe épelé (`A-d-m-1-n…`), IP en hexadécimal | obfuscation volontaire | hors de portée d'un masquage par motifs : relève de la vigilance humaine |
+| Nom d'hôte Windows sans domaine (`SRV-PAIE-01`) | corrigé (itération 3) pour les noms qui suivent les conventions courantes ; un nom hors convention n'est masqué que s'il est déclaré | déclarer l'inventaire des hôtes du client dans `targets.hostnames` |
+| Identifiants encodés en base64 sans préfixe `Basic` | corrigé (itération 3) : décodage puis analyse | — |
+| IP en hexadécimal | corrigé (itération 3) si l'adresse est privée ou dans le périmètre | — |
+| Mot de passe épelé (`A-d-m-1-n…`) | fuit toujours | hors de portée d'un masquage par motifs : relève de la vigilance humaine |
 
 Ces limites renforcent l'intérêt de l'**aiguillage** : pour un périmètre très sensible, la route
 `LOCAL_RESTRICTED` n'envoie rien, quelle que soit la qualité du masquage.
