@@ -24,10 +24,11 @@ FONTS = {"/fonts/source-sans-3.woff2": "source-sans-3.woff2",
 
 def make_handler(api: InovaAPI, port: int):
     posts = {"/api/route": api.route, "/api/mask": api.mask, "/api/reset": api.reset_vault,
-             "/api/run": api.run, "/api/scope": api.save_scope, "/api/eval": api.evaluate,
+             "/api/run": api.run, "/api/scope": api.save_scope, "/api/compare/start": api.compare_start,
              "/api/mission/start": api.mission_start, "/api/mission/decide": api.mission_decide}
     gets = {"/api/info": api.info, "/api/scope": api.get_scope, "/api/history": api.history,
-            "/api/mission/status": api.mission_status, "/api/eval/models": api.eval_models,
+            "/api/mission/status": api.mission_status, "/api/compare": api.compare_list,
+            "/api/compare/status": api.compare_status,
             "/api/models": api.models}
     allowed_origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
 
@@ -66,6 +67,8 @@ def make_handler(api: InovaAPI, port: int):
                 self._send(200, (STATIC / "fonts" / FONTS[path]).read_bytes(), "font/woff2")
             elif path in gets:
                 self._guarded(gets[path])
+            elif path.startswith("/api/compare/"):
+                self._guarded(api.compare_item, unquote(path[len("/api/compare/"):]))
             elif path.startswith("/api/history/"):
                 self._guarded(api.history_item, unquote(path[len("/api/history/"):]))
             else:

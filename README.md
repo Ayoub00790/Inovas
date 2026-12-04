@@ -44,7 +44,7 @@ Passage aux vrais modèles et au laboratoire : **[docs/CHECKLIST_REEL.md](docs/C
 | **4 · Mission** | les 7 phases en direct ; **validation humaine Autoriser / Refuser** avant chaque action ; échanges avec l'IA, pièges neutralisés, coût |
 | **5 · Rapport** | rapport, **export PDF** (version direction ou technique), `cloud_outbox.jsonl` et contrôle automatique de fuite, journal d'audit |
 | **6 · Historique** | toutes les missions, comparables ligne à ligne (route, appels cloud, replis, pièges, tokens, fuites) |
-| **7 · Évaluation** | taux de fuite de la passerelle sur un corpus de 56 cas |
+| **7 · Comparaison** | même tâche pour des modèles open source (Ollama) et API (Gemini, Claude) : qualité, tri réel / faux positif, durée, tokens |
 
 L'interface n'écoute que sur `127.0.0.1` (ta machine), refuse les requêtes venant d'un autre site
 et ne charge aucune ressource externe.
@@ -57,7 +57,7 @@ python -m inova.main check                # diagnostic : SLM local, passerelle, 
 python -m inova.main run --demo           # mission complète en console
 python -m inova.main route                # décision de l'aiguilleur
 python -m inova.main mask "texte"         # démonstration de la passerelle
-python -m inova.main eval-leaks           # taux de fuite sur le corpus
+python -m inova.main eval-leaks           # fiabilité du masquage sur le corpus (ligne de commande uniquement)
 python -m inova.main eval-detection       # rappel et précision de la dernière mission (laboratoire)
 python -m inova.main verify               # intégrité d'une mission : journal, preuves, chiffrement
 python -m inova.main outbox               # valeurs sensibles retrouvées dans les envois au cloud

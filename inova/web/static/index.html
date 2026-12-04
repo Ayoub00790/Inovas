@@ -343,6 +343,32 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
   #print-root code{font-size:8pt}
   .p-foot{margin-top:18px;border-top:1px solid #DCDFEA;padding-top:6px;font-size:8pt;color:#5B5F77}
 }
+/* Comparaison des modèles */
+.cmp-launch{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:22px;align-items:start}
+@media (max-width:1100px){.cmp-launch{grid-template-columns:1fr}}
+.cmp-models{border:0;margin:0;padding:0;min-width:0}
+.cmp-models legend{font-weight:600;font-size:14px;color:var(--muted);padding:0;margin-bottom:8px}
+.cmp-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media (max-width:700px){.cmp-groups{grid-template-columns:1fr}}
+.cmp-group{border:1px solid var(--line);border-radius:var(--r-md);padding:12px 14px}
+.cmp-group.local{background:var(--home);border-color:var(--local-line)}
+.cmp-group.api{background:var(--away);border-color:var(--cloud-line)}
+.cmp-group h4{margin:0 0 8px;font-size:14px}
+.cmp-group.local h4{color:var(--local)}.cmp-group.api h4{color:var(--axa)}
+.cmp-group label{display:flex;gap:9px;align-items:center;padding:4px 0;font-size:14.5px;cursor:pointer}
+.cmp-group input{width:17px;height:17px;accent-color:var(--axa)}
+.cmp-group .miss{font-size:12px;color:var(--warn)}
+.cmp-bar{height:8px;border-radius:999px;background:var(--line-2);overflow:hidden;margin-top:14px}
+.cmp-bar i{display:block;height:100%;background:var(--axa);transition:width .4s ease}
+.qbar{display:flex;align-items:center;gap:10px;min-width:150px}
+.qbar span{flex:1;height:7px;border-radius:999px;background:var(--line-2);overflow:hidden}
+.qbar span i{display:block;height:100%;background:var(--axa)}
+.qbar b{font-variant-numeric:tabular-nums;min-width:52px;text-align:right}
+tr.best td{background:var(--cloud-tint)}
+.cell-ok{color:var(--local);font-weight:700}.cell-ko{color:var(--deny);font-weight:700}.cell-na{color:var(--faint)}
+.cmp-matrix td,.cmp-matrix th{text-align:center}.cmp-matrix td:first-child,.cmp-matrix th:first-child{text-align:left}
+.cmp-read{margin:14px 0 0;padding:0 0 0 18px;color:var(--ink)}
+.cmp-read li{margin:4px 0}
 </style>
 </head>
 <body>
@@ -364,7 +390,7 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
     </div>
     <div class="navgroup"><p>Mesurer</p>
       <button class="tab" role="tab" data-tab="historique"><span class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span>Historique</button>
-      <button class="tab" role="tab" data-tab="evaluation"><span class="ic"><svg viewBox="0 0 24 24"><path d="M4 20h16"/><path d="M7 16v-5"/><path d="M12 16V6"/><path d="M17 16v-8"/></svg></span>Taux de fuite</button>
+      <button class="tab" role="tab" data-tab="comparaison"><span class="ic"><svg viewBox="0 0 24 24"><path d="M4 20h16"/><path d="M7 16v-5"/><path d="M12 16V6"/><path d="M17 16v-8"/></svg></span>Comparaison</button>
     </div>
   </div>
   <div class="status" id="status" aria-live="polite"><div>Connexion au serveur local…</div></div>
@@ -529,17 +555,26 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
   <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h3 style="margin:0">Missions</h3><button class="btn ghost sm" id="h-refresh">Rafraîchir</button></div><div id="h-out" class="tw"></div></div>
 </section>
 
-<!-- =============================== 7. ÉVALUATION =============================== -->
-<section id="tab-evaluation" hidden>
-  <h2 class="sec">Taux de fuite de la passerelle</h2>
-  <p class="intro">Une <b>expérience contrôlée</b> pour mesurer la fiabilité du masquage : <b>56 textes réalistes</b> (sorties nmap, nuclei, sqlmap, HTTP, JSON, configurations, journaux, texte libre) dans lesquels on a caché <b>84 valeurs sensibles connues</b>. Les <b>cas standard</b> (67 valeurs) ressemblent à un vrai pentest ; les <b>cas difficiles</b> (17 valeurs) sont des pièges construits exprès : nom de serveur sans domaine, identifiants encodés, mot de passe épelé, IP en hexadécimal. La <b>fuite effective</b> compte les valeurs qui seraient réellement sorties : un repli local empêche la sortie. Le corpus a été écrit par l'équipe : le résultat est optimiste. Méthode et limites : <code>docs/EVALUATION.md</code>.</p>
-  <div class="card"><div class="row">
-    <label class="f" for="e-model" style="margin:0">Modèle spaCy français</label>
-    <select id="e-model" style="width:auto"></select>
-    <button class="btn" id="e-go">Lancer la mesure</button>
-    <span class="lock">Environ 10 secondes. Le résultat détaillé est enregistré dans <code>runs/</code>. Pour comparer les modèles : <code>python -m spacy download fr_core_news_lg</code>, puis relancer avec chacun.</span>
-  </div></div>
-  <div id="e-out"></div>
+<!-- =============================== 7. COMPARAISON DES MODÈLES =============================== -->
+<section id="tab-comparaison" hidden>
+  <h2 class="sec">Comparaison des modèles</h2>
+  <p class="intro">Chaque modèle reçoit <b>exactement la même tâche</b> : analyser les constats d'une mission, proposer le correctif et dire si la faille est réelle ou un faux positif. Le contexte passe d'abord par la <b>passerelle</b> : les modèles ne voient que des jetons comme <code>[TARGET_IP_1]</code>. Les réponses sont notées par une grille automatique, et le tri est comparé à la vérité du laboratoire (<code>lab/attendu.yaml</code>).</p>
+  <div class="card">
+    <div class="cmp-launch">
+      <fieldset class="cmp-models"><legend>Modèles à comparer</legend><div id="c-models" class="cmp-groups"><p class="hint">Chargement…</p></div></fieldset>
+      <div class="cmp-opts">
+        <div><label class="f" for="c-source" style="margin-top:0">Constats analysés</label>
+          <select id="c-source"><option value="derniere">Dernière mission réelle (tri vérifié)</option><option value="demo">Constats de démonstration</option></select></div>
+        <div><label class="f" for="c-repeat">Passages par modèle</label>
+          <select id="c-repeat"><option value="1">1 (rapide)</option><option value="2">2</option><option value="3">3 (résultats plus stables)</option></select></div>
+        <button class="btn red" id="c-go" style="width:100%;margin-top:16px">Lancer la comparaison</button>
+        <p class="hint" id="c-note">N'envoie à l'offre gratuite de Gemini que des données du laboratoire.</p>
+      </div>
+    </div>
+    <div id="c-progress" hidden></div>
+  </div>
+  <div id="c-out"></div>
+  <div class="card" style="margin-top:18px"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h3 style="margin:0">Comparaisons enregistrées</h3><button class="btn ghost sm" id="c-refresh">Rafraîchir</button></div><div id="c-list" class="tw"></div></div>
 </section>
 </main>
 
@@ -599,7 +634,7 @@ const routeCard = d => `<div class="route r-${d.route}"><span class="tag">${esc(
   <div><h4>${esc(ROUTE[d.route].t)}</h4><p>${esc(ROUTE[d.route].d)}</p></div></div>`;
 
 /* ---------------- Onglets ---------------- */
-const TABS = ["tableau", "perimetre", "aiguillage", "passerelle", "mission", "rapport", "historique", "evaluation"];
+const TABS = ["tableau", "perimetre", "aiguillage", "passerelle", "mission", "rapport", "historique", "comparaison"];
 function show(tab) {
   if (!TABS.includes(tab)) tab = "tableau";
   $$(".tab").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === tab));
@@ -607,6 +642,7 @@ function show(tab) {
   if (location.hash.slice(1) !== tab) history.replaceState(null, "", "#" + tab);
   if (tab === "historique") loadHistory();
   if (tab === "tableau") loadDashboard();
+  if (tab === "comparaison") loadCompareChoices();
   window.scrollTo(0, 0);
 }
 $$(".tab").forEach(b => b.addEventListener("click", () => show(b.dataset.tab)));
@@ -1175,55 +1211,107 @@ async function loadHistory() {
 }
 $("#h-refresh").addEventListener("click", loadHistory);
 
-/* ================= 7. ÉVALUATION ================= */
-async function loadModels() {
-  const {installed} = await api("/api/eval/models");
-  const label = {fr_core_news_sm: "petit (sm)", fr_core_news_md: "moyen (md, recommandé)", fr_core_news_lg: "grand (lg)"};
-  $("#e-model").innerHTML = installed.map(m => `<option value="${esc(m)}">${esc(m)} — ${label[m] || ""}</option>`).join("")
-    || `<option value="">aucun modèle installé</option>`;
-}
-function aggRow(name, a) {
-  return `<tr><td><b>${esc(name)}</b></td><td class="num">${a.cases}</td><td class="num">${a.secrets}</td>
-    <td class="num">${pct(a.raw_rate)}</td><td class="num"><b>${pct(a.effective_rate)}</b></td>
-    <td class="num">${pct(a.refused_rate)}</td><td class="num">${pct(a.overmask_rate)}</td></tr>`;
-}
-$("#e-go").addEventListener("click", async () => {
-  const btn = $("#e-go"); btn.disabled = true; btn.innerHTML = `<span class="spin"></span>Mesure en cours…`;
+/* ================= 7. COMPARAISON DES MODÈLES ================= */
+const mname = m => String(m || "").replace(/^ollama\//, "");
+async function loadCompareChoices() {
   try {
-    const r = await api("/api/eval", {model: $("#e-model").value});
-    const std = r.by_difficulty.standard || {}, dif = r.by_difficulty.difficile || {};
-    const kp = (cls, v, label) => `<div class="kpi ${cls}"><b>${v}</b><span>${label}</span></div>`;
-    const head = `<thead><tr><th></th><th class="num">Cas</th><th class="num">Valeurs</th><th class="num">Fuite brute</th><th class="num">Fuite effective</th><th class="num">Replis</th><th class="num">Sur-masquage</th></tr></thead>`;
-    const leaks = r.cases.filter(c => c.effective.length);
-    const lost = r.cases.filter(c => c.keep_lost.length);
-    $("#e-out").innerHTML = `<div class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
-        ${kp(std.effective_rate ? "k-bad" : "k-ok", pct(std.effective_rate), `fuite effective — cas standard (${std.effective_leaks || 0} valeur(s) sur ${std.secrets || 0})`)}
-        ${kp(dif.effective_rate ? "k-fail" : "k-ok", pct(dif.effective_rate), `fuite effective — cas difficiles, pièges construits exprès (${dif.effective_leaks || 0} sur ${dif.secrets || 0})`)}
-        ${kp("k-cloud", pct(r.overall.refused_rate), "textes refusés (repli local)")}
-        ${kp("k-ent", pct(r.overall.overmask_rate), "sur-masquage")}</div>
-      <div class="grid g-2e">
-        <div class="card"><h3>Par difficulté <small>${esc(r.models.fr)}</small></h3><div class="tw"><table>${head}<tbody>
-          ${["standard", "difficile"].filter(k => r.by_difficulty[k]).map(k => aggRow(k === "standard" ? "Cas standard" : "Cas difficiles", r.by_difficulty[k])).join("")}${aggRow("Ensemble (pour information)", r.overall)}</tbody></table></div>
-          <h3 style="margin-top:18px">Valeurs qui seraient sorties</h3>${leaks.length ? `<div class="tw"><table><thead><tr><th>Cas</th><th>Catégorie</th><th>Difficulté</th><th>Valeurs</th></tr></thead><tbody>${
-            leaks.map(c => `<tr><td>${esc(c.id)}</td><td>${esc(c.category)}</td><td>${esc(c.difficulty)}</td><td class="mono">${esc(c.effective.join(" · "))}</td></tr>`).join("")}</tbody></table></div>`
-            : `<p class="ok">Aucune.</p>`}
-          ${lost.length ? `<h3 style="margin-top:18px">Masqués à tort</h3><p class="mono">${lost.map(c => esc(c.id + " : " + c.keep_lost.join(", "))).join("<br>")}</p>` : ""}
-        </div>
-        <div class="card"><h3>Par catégorie</h3><div class="tw"><table>${head}<tbody>${
-          Object.entries(r.by_category).map(([k, a]) => aggRow(k, a)).join("")}</tbody></table></div></div>
-      </div>
-      <div class="card" style="margin-top:18px"><h3>Détail des cas <small>${r.cases.length} cas · ${esc(r.saved_to || "")}</small></h3>${
-        r.cases.map(c => `<details class="real"><summary>${esc(c.id)} · ${esc(c.category)} · ${esc(c.difficulty)} ${
-          c.effective.length ? '<span class="chip c-bad">fuite</span>' : '<span class="chip c-ok">ok</span>'} ${c.sent ? "" : '<span class="chip c-warn">repli local</span>'}</summary><pre>${tokens(c.masked)}</pre></details>`).join("")}</div>`;
-  } catch (e) { $("#e-out").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
-  finally { btn.disabled = false; btn.textContent = "Lancer la mesure"; }
+    const [m, list] = await Promise.all([api("/api/models"), api("/api/compare")]);
+    const avail = list.available, def = new Set(list.default.length ? list.default : avail);
+    const local = avail.filter(x => x.startsWith("ollama/")), cloud = avail.filter(x => !x.startsWith("ollama/"));
+    const box = (x, miss) => `<label${miss ? ` title="${esc(miss === "clé absente" ? "Ajoute la clé dans le fichier .env" : "ollama pull " + mname(x))}"` : ""}><input type="checkbox" value="${esc(x)}"${def.has(x) && !miss ? " checked" : ""}>${esc(mname(x))}${miss ? ` <span class="miss">${miss}</span>` : ""}</label>`;
+    const notPulled = x => list.local_installed && !list.local_installed.includes(x) ? "non installé" : false;
+    $("#c-models").innerHTML = `
+      <div class="cmp-group local"><h4>Open source, sur ta machine (Ollama)</h4>${local.map(x => box(x, notPulled(x))).join("") || '<p class="hint">Aucun modèle Ollama trouvé.</p>'}</div>
+      <div class="cmp-group api"><h4>API (via la passerelle)</h4>${cloud.map(x => box(x, m.cloud_key_ok[x] === false && "clé absente")).join("") || '<p class="hint">Aucun modèle cloud configuré.</p>'}</div>`;
+    renderCompareList(list.comparisons);
+  } catch (e) { $("#c-models").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+function renderCompareList(items) {
+  $("#c-list").innerHTML = items.length ? `<table><thead><tr><th>Date</th><th>Constats analysés</th><th class="num">Modèles</th><th class="num">Passages</th><th>Meilleure qualité</th><th></th></tr></thead><tbody>${
+    items.map(c => `<tr><td class="t">${esc(c.date.replace("T", " ").slice(0, 16))}</td><td>${esc(c.source)}</td><td class="num">${c.models}</td><td class="num">${c.repeat}</td>
+      <td>${c.best ? `${esc(mname(c.best.model))} · ${pct(c.best.quality_pct)}` : "—"}</td>
+      <td><button class="btn ghost sm" data-cmp="${esc(c.name)}">Ouvrir</button></td></tr>`).join("")}</tbody></table>`
+    : `<p class="hint">Aucune comparaison pour l'instant. Lance la première ci-dessus.</p>`;
+  $$("[data-cmp]").forEach(b => b.addEventListener("click", () => openCompare(b.dataset.cmp)));
+}
+async function openCompare(name) {
+  try { renderCompare(await api("/api/compare/" + encodeURIComponent(name))); $("#c-out").scrollIntoView({behavior: "smooth"}); }
+  catch (e) { $("#c-out").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+function renderCompare(d) {
+  const rows = [...d.results].sort((a, b) => (b.quality_pct ?? -1) - (a.quality_pct ?? -1));
+  const tested = rows.filter(r => !r.error);
+  const best = tested[0];
+  const fastest = [...tested].filter(r => r.avg_latency_s != null).sort((a, b) => a.avg_latency_s - b.avg_latency_s)[0];
+  const triRows = tested.filter(r => r.triage_n);
+  const bestTri = [...triRows].sort((a, b) => b.triage_pct - a.triage_pct)[0];
+  const sec = s => s == null ? "—" : String(s).replace(".", ",") + " s";
+  const table = `<div class="tw"><table><thead><tr><th>Modèle</th><th>Type</th><th>Qualité de la réponse</th><th class="num">Tri réel / faux positif</th><th class="num">Erreurs factuelles</th><th class="num">Échecs</th><th class="num">Durée moy.</th><th class="num">Tokens</th></tr></thead><tbody>${
+    rows.map(r => r.error
+      ? `<tr><td><b>${esc(mname(r.model))}</b></td><td>${esc(r.kind)}</td><td colspan="6" class="cell-na">non testé : ${esc(r.error.slice(0, 140))}</td></tr>`
+      : `<tr${r === best ? ' class="best"' : ""}><td><b>${esc(mname(r.model))}</b></td><td>${esc(r.kind)}</td>
+          <td><div class="qbar"><span><i style="width:${r.quality_pct || 0}%"></i></span><b>${pct(r.quality_pct)}</b></div></td>
+          <td class="num">${r.triage_n ? `${r.triage_ok}/${r.triage_n}` : "—"}</td><td class="num">${r.factual_errors}</td>
+          <td class="num">${r.failures ? `<span class="chip c-warn">${r.failures}</span>` : "0"}</td>
+          <td class="num">${sec(r.avg_latency_s)}</td><td class="num">${fmtInt(r.tokens)}</td></tr>`).join("")}</tbody></table></div>`;
+  // matrice constat × modèle
+  const findings = d.inputs.filter(i => !i.refused_by_gateway);
+  const cell = (r, f) => {
+    const as = r.answers.filter(a => a.finding === f.finding && !a.error);
+    if (!as.length) return `<td class="cell-na" title="pas de réponse">—</td>`;
+    const pts = as.reduce((s, a) => s + a.points, 0), mx = as.reduce((s, a) => s + a.max, 0);
+    const judged = as.filter(a => a.truth);
+    const triOk = judged.filter(a => a.verdict === a.truth).length;
+    const tri = judged.length ? ` <span class="${triOk === judged.length ? "cell-ok" : "cell-ko"}" title="tri : ${esc(as.map(a => a.verdict || "aucun verdict").join(", "))} · attendu : ${esc(judged[0].truth)}">${triOk === judged.length ? "✓" : "✗"}</span>` : "";
+    return `<td>${pts}/${mx}${tri}</td>`;
+  };
+  const matrix = `<div class="tw"><table class="cmp-matrix"><thead><tr><th>Constat</th><th>Vérité du labo</th>${tested.map(r => `<th>${esc(mname(r.model))}</th>`).join("")}</tr></thead><tbody>${
+    findings.map(f => `<tr><td><b>${esc(f.finding)}</b> <span class="hint">${esc(f.template_id)}</span></td><td>${f.truth ? esc(f.truth) : '<span class="cell-na">non renseignée</span>'}</td>${tested.map(r => cell(r, f)).join("")}</tr>`).join("")}</tbody></table></div>
+    <p class="hint">Points obtenus dans la grille, puis ✓ si le modèle a bien trié la faille (réelle ou faux positif), ✗ sinon. Survole ✓ ou ✗ pour voir le verdict donné.</p>`;
+  const reading = [
+    best && `<li><b>${esc(mname(best.model))}</b> donne les meilleures réponses (${pct(best.quality_pct)}).</li>`,
+    fastest && `<li><b>${esc(mname(fastest.model))}</b> est le plus rapide (${sec(fastest.avg_latency_s)} par constat en moyenne).</li>`,
+    bestTri && `<li>Meilleur tri : ${esc(mname(bestTri.model))}, ${bestTri.triage_ok} sur ${bestTri.triage_n}. ${bestTri.triage_pct < 80 ? "Aucun modèle ne trie les failles de façon fiable : la confirmation reste au pentesteur et aux outils." : ""}</li>`,
+    d.repeat < 3 && `<li>Un seul passage sur ${findings.length} constats : un écart de moins de 10 points peut venir du hasard. Relance avec 3 passages pour le rapport.</li>`,
+  ].filter(Boolean).join("");
+  $("#c-out").innerHTML = `
+    <div class="card" style="margin-top:18px"><h3>Résultats <small>${esc(d.date.replace("T", " ").slice(0, 16))} · ${esc(d.source)} · ${findings.length} constats · ${d.repeat} passage(s) · contexte ${d.masked ? "masqué par la passerelle" : "non masqué"}</small></h3>
+      ${table}<ul class="cmp-read">${reading}</ul></div>
+    <div class="card" style="margin-top:18px"><h3>Détail par constat</h3>${matrix}</div>
+    <div class="card" style="margin-top:18px"><h3>Réponses complètes <small>${esc(d.name)}.md dans le dossier runs/</small></h3>${
+      tested.map(r => `<details class="real"><summary>${esc(mname(r.model))} · ${pct(r.quality_pct)}</summary>${
+        r.answers.map(a => `<p><b>${esc(a.finding)}</b> · ${a.error ? `<span class="chip c-warn">échec</span> ${esc(a.error.slice(0, 160))}` : `${a.points}/${a.max} · ${sec(a.latency_ms != null ? (a.latency_ms / 1000).toFixed(1) : null)}${a.verdict ? ` · verdict : ${esc(a.verdict)}` : ""}${a.errors.length ? ` · <span class="chip c-bad">${esc(a.errors.join(", "))}</span>` : ""}`}</p>${a.error ? "" : `<pre>${esc(a.answer)}</pre>`}`).join("")}</details>`).join("")}</div>`;
+}
+async function followCompare() {
+  const box = $("#c-progress"); box.hidden = false;
+  const btn = $("#c-go"); btn.disabled = true; btn.innerHTML = `<span class="spin"></span>Comparaison en cours…`;
+  try {
+    for (;;) {
+      const s = await api("/api/compare/status");
+      const p = s.total ? Math.round(100 * s.done / s.total) : 0;
+      box.innerHTML = `<div class="cmp-bar"><i style="width:${p}%"></i></div><p class="hint">${s.done} réponse(s) sur ${s.total || "…"}${s.model ? ` · ${esc(mname(s.model))}${s.finding ? " analyse " + esc(s.finding) : ""}` : ""}. Le premier constat de chaque modèle local est plus lent : Ollama charge le modèle.</p>`;
+      if (s.status === "done") { box.hidden = true; await openCompare(s.result); renderCompareList((await api("/api/compare")).comparisons); break; }
+      if (s.status === "error") { box.innerHTML = `<div class="err">${esc(s.error)}</div>`; break; }
+      if (s.status === "idle") { box.hidden = true; break; }
+      await sleep(1500);
+    }
+  } finally { btn.disabled = false; btn.textContent = "Lancer la comparaison"; }
+}
+$("#c-go").addEventListener("click", async () => {
+  const models = $$("#c-models input:checked").map(i => i.value);
+  if (!models.length) { $("#c-note").textContent = "Coche au moins un modèle."; return; }
+  try {
+    await api("/api/compare/start", {models, source: $("#c-source").value, repeat: +$("#c-repeat").value});
+    followCompare();
+  } catch (e) { $("#c-progress").hidden = false; $("#c-progress").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
 });
+$("#c-refresh").addEventListener("click", async () => renderCompareList((await api("/api/compare")).comparisons));
 
 /* ================= Démarrage ================= */
 (async () => {
   show(location.hash.slice(1));
   try { await loadInfo(); } catch (e) { $("#status").innerHTML = `<div class="mode"><span class="dot"></span>Serveur local injoignable</div>`; }
-  loadScope().catch(() => {}); loadModels().catch(() => {});
+  loadScope().catch(() => {});
   updateRoute(); runMask();
   // une mission était peut-être en cours ou terminée (page rechargée) : on la retrouve
   try {
@@ -1233,6 +1321,8 @@ $("#e-go").addEventListener("click", async () => {
       followMission();
     } else if (s.status === "done" && s.result) showMission(s.result);
   } catch (e) {}
+  // une comparaison de modèles tourne peut-être encore (page rechargée)
+  try { if ((await api("/api/compare/status")).status === "running") followCompare(); } catch (e) {}
 })();
 </script>
 </body>

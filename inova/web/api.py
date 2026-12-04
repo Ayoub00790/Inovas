@@ -96,6 +96,57 @@ class MissionManager:
                 "result": self.result if self.status == "done" else None}
 
 
+class CompareManager:
+    """Une comparaison de modèles à la fois, en arrière-plan, avec progression."""
+
+    def __init__(self, api: "InovaAPI"):
+        self.api = api
+        self._lock = threading.Lock()
+        self._reset()
+
+    def _reset(self):
+        self.status, self.done, self.total = "idle", 0, 0
+        self.model, self.finding, self.error, self.result_name = "", "", None, None
+
+    def _progress(self, done: int, total: int, model: str, finding: str) -> None:
+        self.done, self.total, self.model, self.finding = done, total, model, finding
+
+    def _run(self, models: list[str], source: str, repeat: int) -> None:
+        from ..eval.compare_models import run_comparison
+        try:
+            settings = copy.deepcopy(self.api.settings)
+            settings["engagement"]["output_dir"] = str(self.api.runs_root)
+            llm = settings.get("llm", {})
+            live = "live" in (llm.get("local_mode"), llm.get("cloud_mode"))
+            out = run_comparison(settings, copy.deepcopy(self.api.scope), models, repeat=repeat,
+                                 live=live, run="derniere" if source == "derniere" else None,
+                                 on_progress=self._progress, out_dir=self.api.runs_root)
+            self.result_name = Path(out["saved_to"]).stem
+            self.status = "done"
+        except Exception as exc:
+            traceback.print_exc()
+            self.error, self.status = f"{type(exc).__name__} : {exc}", "error"
+
+    def start(self, p: dict) -> dict:
+        allowed = self.api.compare_models_available()
+        models = [m for m in p.get("models", []) if m in allowed]
+        if not models:
+            raise ValueError("choisis au moins un modèle parmi ceux installés ou configurés")
+        source = "derniere" if p.get("source") == "derniere" else "demo"
+        repeat = max(1, min(3, int(p.get("repeat", 1))))
+        with self._lock:
+            if self.status == "running":
+                raise RuntimeError("une comparaison est déjà en cours")
+            self._reset()
+            self.status = "running"
+            threading.Thread(target=self._run, args=(models, source, repeat), daemon=True).start()
+        return {"ok": True, "models": models}
+
+    def state(self) -> dict:
+        return {"status": self.status, "done": self.done, "total": self.total, "model": self.model,
+                "finding": self.finding, "error": self.error, "result": self.result_name}
+
+
 class InovaAPI:
     def __init__(self, root: Path = ROOT):
         load_dotenv(root)
@@ -108,6 +159,7 @@ class InovaAPI:
         self.demo_vault_resets = 0
         self._lock = threading.Lock()
         self.mission = MissionManager(self)
+        self.compare = CompareManager(self)
 
     def _load_scope(self):
         own = self.root / "config" / "scope.yaml"
@@ -313,19 +365,46 @@ class InovaAPI:
         return load_mission(resolve_run(self.runs_root, name), self.key)
 
     # ------------------------------------------------------------------
-    # 5) Évaluation (taux de fuite)
+    # 5) Comparaison des modèles (open source local / API), même tâche
     # ------------------------------------------------------------------
-    def evaluate(self, p: dict) -> dict:
-        from ..eval.leak_eval import run_eval
-        settings = copy.deepcopy(self.settings)
-        settings["engagement"]["output_dir"] = str(self.runs_root)
-        model = p.get("model")
-        if model:
-            settings["gateway"]["spacy_models"] = {"fr": [model], "en": ["en_core_web_sm"]}
-        with self._lock:
-            return run_eval(settings, self.scope, self.root / "tests" / "fixtures" / "leak_cases.json", save=True)
+    def compare_models_available(self) -> list[str]:
+        m = self.models()
+        listed = [x for x in self.settings.get("compare_models", []) or [] if x]
+        return list(dict.fromkeys(m["local"] + m["cloud"] + listed))
 
-    def eval_models(self, _p=None) -> dict:
-        import spacy
-        return {"installed": [m for m in ("fr_core_news_md", "fr_core_news_sm", "fr_core_news_lg")
-                              if spacy.util.is_package(m)]}
+    def compare_start(self, p: dict) -> dict:
+        return self.compare.start(p)
+
+    def compare_status(self, _p=None) -> dict:
+        return self.compare.state()
+
+    def compare_list(self, _p=None) -> dict:
+        import json
+        items = []
+        for f in sorted(self.runs_root.glob("compare_*.json"), reverse=True):
+            try:
+                d = json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            ok = [r for r in d.get("results", []) if not r.get("error") and r.get("quality_pct") is not None]
+            best = max(ok, key=lambda r: r["quality_pct"], default=None)
+            items.append({"name": f.stem, "date": d.get("date", ""), "source": d.get("source", ""),
+                          "repeat": d.get("repeat", 1), "constats": len(d.get("inputs", [])),
+                          "models": len(d.get("results", [])),
+                          "best": {"model": best["model"], "quality_pct": best["quality_pct"]} if best else None})
+        m = self.models()
+        return {"comparisons": items, "available": self.compare_models_available(),
+                "default": [x for x in self.settings.get("compare_models", []) or []],
+                "local_installed": m["local"] if m["ollama_reachable"] else None}
+
+    def compare_item(self, name: str) -> dict:
+        import json
+        import re
+        if not re.fullmatch(r"compare_\d{8}-\d{6}", name):
+            raise ValueError("nom de comparaison invalide")
+        f = self.runs_root / f"{name}.json"
+        if not f.exists():
+            raise FileNotFoundError("comparaison introuvable")
+        d = json.loads(f.read_text(encoding="utf-8"))
+        d["name"] = name
+        return d

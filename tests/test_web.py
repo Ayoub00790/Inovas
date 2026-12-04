@@ -159,3 +159,25 @@ def test_table_de_demo_videe_apres_inactivite(api, monkeypatch):
     first = api.passerelle()
     api._passerelle_used -= api_mod.DEMO_IDLE_S + 1
     assert api.passerelle() is not first and first.vault.path is None
+
+
+def test_comparaison_des_modeles_en_arriere_plan(api):
+    disponibles = api.compare_list()["available"]
+    assert disponibles, "au moins le modèle local configuré"
+    with pytest.raises(ValueError):
+        api.compare_start({"models": ["openai/modele-inconnu"]})          # hors des listes : refusé
+    r = api.compare_start({"models": disponibles[:2], "source": "demo", "repeat": 1})
+    assert r["models"] == disponibles[:2]
+    for _ in range(200):
+        s = api.compare_status()
+        if s["status"] in ("done", "error"):
+            break
+        time.sleep(0.05)
+    assert s["status"] == "done", s["error"]
+    assert s["done"] == s["total"] > 0
+    liste = api.compare_list()["comparisons"]
+    assert liste and liste[0]["name"] == s["result"]
+    detail = api.compare_item(s["result"])
+    assert {r["model"] for r in detail["results"]} == set(disponibles[:2])
+    with pytest.raises(ValueError):
+        api.compare_item("../config/settings")                            # pas de chemin arbitraire

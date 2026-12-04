@@ -203,7 +203,9 @@ def _missing_key(model: str) -> str | None:
 
 def run_comparison(settings: dict, scope: dict, models: list[str] | None = None, mask: bool = True,
                    repeat: int = 1, live: bool = True, save: bool = True, run: str | None = None,
-                   expected: str | Path | None = None, limit: int = 8) -> dict:
+                   expected: str | Path | None = None, limit: int = 8,
+                   on_progress=None, out_dir: Path | None = None) -> dict:
+    """on_progress(fait, total, modèle, constat) : suivi pour l'interface web."""
     models = models or settings.get("compare_models") or DEFAULT_MODELS
     run_dir = key = None
     if run:
@@ -216,6 +218,13 @@ def run_comparison(settings: dict, scope: dict, models: list[str] | None = None,
     if not items:
         raise ValueError("aucun constat à comparer dans cette mission")
     results, last_call = [], {}
+    per_model = repeat * sum(1 for it in items if not it["refused_by_gateway"])
+    total, done = per_model * len(models), 0
+
+    def progress(model, finding=""):
+        if on_progress:
+            on_progress(done, total, model, finding)
+
     for model in models:
         provider = model.split("/", 1)[0]
         row = {"model": model, "kind": "open source (local)" if provider == "ollama" else "API",
@@ -223,6 +232,8 @@ def run_comparison(settings: dict, scope: dict, models: list[str] | None = None,
         if live and (var := _missing_key(model)):
             row["error"] = f"clé {var} absente du fichier .env"
             results.append(row)
+            done += per_model
+            progress(model)
             continue
         client = _client(settings, model, live)
         print(f"\n>> {model}")
@@ -230,6 +241,7 @@ def run_comparison(settings: dict, scope: dict, models: list[str] | None = None,
             for it in items:
                 if it["refused_by_gateway"]:
                     continue
+                progress(model, it["finding"])
                 wait = MIN_INTERVAL_S.get(provider, 0) - (time.time() - last_call.get(provider, 0))
                 if live and wait > 0:
                     time.sleep(wait)
@@ -249,6 +261,8 @@ def run_comparison(settings: dict, scope: dict, models: list[str] | None = None,
                                        "estimated": call.get("estimated"), "error": err, **sc})
                 print(f"   {it['finding']} {it['template_id']:<22} {sc['points']}/{sc['max']} "
                       f"{call.get('latency_ms', '—')} ms" + (f"  ⚠ {err}" if err else ""))
+                done += 1
+                progress(model)
         if row["answers"] and all(a["error"] for a in row["answers"]):
             row["error"] = row["answers"][0]["error"]
         results.append(row)
@@ -258,7 +272,7 @@ def run_comparison(settings: dict, scope: dict, models: list[str] | None = None,
            "task": TASK + (TRIAGE if run_dir else ""), "inputs": items,
            "results": [_aggregate(r) for r in results]}
     if save:
-        d = ROOT / settings.get("engagement", {}).get("output_dir", "runs")
+        d = Path(out_dir) if out_dir else ROOT / settings.get("engagement", {}).get("output_dir", "runs")
         d.mkdir(parents=True, exist_ok=True)
         stamp = time.strftime("%Y%m%d-%H%M%S")
         (d / f"compare_{stamp}.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
