@@ -174,12 +174,26 @@ def main() -> None:
             key = get_key(ROOT / settings["gateway"].get("vault_dir", ".inova_vault"),
                           settings.get("security", {}).get("key_store", "auto"))[0]
             name = a.run
-            if a.run in ("last", "derniere"):     # la dernière mission faite avec les outils réels
-                missions = list_missions(runs_root, key)
-                name = ([m for m in missions if not m.get("demo")] or missions or [{}])[0].get("run", "")
+            if a.run in ("last", "derniere"):
+                # la dernière mission faite avec les outils réels ET qui a des constats
+                # (une mission vide : outils en dry_run, labo éteint… n'a rien à comparer)
+                missions = [m for m in list_missions(runs_root, key) if m.get("findings")]
+                if not missions:
+                    print("\nAucune mission avec des constats : lancer d'abord une mission "
+                          "(« Outils réels » sur le labo), ou omettre --run pour les constats fictifs.")
+                    sys.exit(1)
+                chosen = ([m for m in missions if not m.get("demo")] or missions)[0]
+                name = chosen["run"]
+                print(f"Mission comparée : {name} ({'démo' if chosen.get('demo') else 'outils réels'}, "
+                      f"{chosen['findings']} constat(s))")
             mission = load_mission(resolve_run(runs_root, name), key)
-        show(run_comparison(settings, load_yaml(scope), models, mask=not a.no_mask, repeat=a.repeat,
-                            mission=mission, limit=a.limit, live=None, expected=expected))   # modes de settings.yaml
+        try:
+            out = run_comparison(settings, load_yaml(scope), models, mask=not a.no_mask, repeat=a.repeat,
+                                 mission=mission, limit=a.limit, live=None, expected=expected)   # modes de settings.yaml
+        except (ValueError, FileNotFoundError) as exc:
+            print(f"\nComparaison impossible : {exc}")
+            sys.exit(1)
+        show(out)
 
 
 if __name__ == "__main__":
