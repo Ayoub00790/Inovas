@@ -2,7 +2,24 @@
 
 À qui s'adresse ce guide : aux membres de l'équipe. Chacun doit pouvoir expliquer chaque partie de la plateforme à la soutenance, et dire d'où vient chaque chiffre affiché.
 
-Mise à jour : 3 décembre 2026 (fork DIALLONassirou/Inovas).
+Mise à jour : 4 décembre 2026 (fork DIALLONassirou/Inovas).
+
+**Plan du guide**
+- **A.** Ce qu'on a fait depuis la réunion du 29/11, et ce qui reste.
+- **B.** La plateforme, partie par partie :
+  - B.1 à B.8 : principe, phases, aiguilleur, passerelle, outbox, SSVC, garde-fous, protection ;
+  - B.9 : mode simulé et mode réel ;
+  - B.10 : outils et non-destructivité ;
+  - B.11 : quand quelque chose échoue ;
+  - B.12 : le rapport ;
+  - B.13 : le laboratoire et la mesure de détection.
+- **C.** L'interface, onglet par onglet.
+- **D.** La comparaison des modèles.
+- **E.** Les commandes et leurs options.
+- **F.** Installation et premier démarrage.
+- **G.** Référence des réglages (`settings.yaml`).
+- **H.** Carte du code : quel fichier fait quoi.
+- **I.** Glossaire.
 
 Le nom visible est **SafePent IA**. Dans le code, le package s'appelle toujours `inova`. Cela concerne aussi les commandes `python -m inova.main …`, les variables `INOVA_*` et le service du coffre de clés « INOVA ». On les a gardés volontairement : les renommer aurait cassé les installations existantes.
 
@@ -58,7 +75,8 @@ Le nom visible est **SafePent IA**. Dans le code, le package s'appelle toujours 
 | 5394438 | Choix du modèle dans l'interface |
 | fed9ae5 | Comparaison des modèles sur les constats réels d'une mission |
 | 57798a9 | Comparaison : appel de chauffe Ollama non compté, délai de 300 s, température par défaut pour Haiku ; ce guide |
-| (dernier) | Garde-fous : bouton d'arrêt, preuve de la lettre de mission, conservation des missions |
+| 0934842 | Garde-fous : bouton d'arrêt, preuve de la lettre de mission, conservation des missions |
+| (dernier) | Guide complété : mode simulé et réel, outils, échecs, rapport, laboratoire, installation, réglages, carte du code, glossaire |
 
 ---
 
@@ -67,6 +85,11 @@ Le nom visible est **SafePent IA**. Dans le code, le package s'appelle toujours 
 ### B.1 L'idée en une phrase
 
 **Les outils collectent les faits, l'IA les interprète, l'humain décide.** Tout tourne sur le poste du pentesteur. Seul du texte **masqué** peut partir vers un modèle cloud, et seulement si l'aiguilleur l'autorise.
+
+> **À savoir avant toute démonstration :**
+> - L'IA peut être **simulée** ou **réelle**, et les outils peuvent être **simulés** (`dry_run`) ou **réels**.
+> - Le bandeau en haut de l'interface indique toujours dans quel cas on est.
+> - Voir B.9 : c'est la première question qu'un encadrant peut poser.
 
 ### B.2 Les 7 phases d'une mission
 
@@ -235,6 +258,129 @@ La **clé** est rangée dans le Gestionnaire d'identification Windows. Elle peut
 
 Le journal d'audit enregistre les **décisions** (route, nombre d'entités masquées, repli local…), **jamais les vraies valeurs**.
 
+### B.9 Mode simulé et mode réel
+
+Trois réglages indépendants, dans `config/settings.yaml` :
+
+| Réglage | `mock` / `true` (simulé) | `live` / `false` (réel) |
+|---|---|---|
+| `llm.local_mode` | Le modèle local **ne tourne pas**. Une phrase fixe, marquée « [SLM local — simulé] », remplace sa réponse. | Vrai appel à Ollama sur le poste (`http://localhost:11434`). |
+| `llm.cloud_mode` | Le cloud **n'est pas appelé**. Une réponse type, marquée « [LLM externe — simulé, n'a vu que des jetons] », est construite à partir des jetons reçus. | Vrai appel à l'API du fournisseur, par exemple Claude Haiku 5.5, avec la clé du `.env`. |
+| `tools.dry_run` | Les commandes nmap, nuclei et katana sont **affichées sans être lancées**. | Les outils sont réellement lancés sur le périmètre. |
+
+En plus, la **source** choisie dans l'onglet Mission décide d'où viennent les constats :
+- **Démo** : sorties d'exemple d'un labo, rangées dans `tests/fixtures/` (`sample_nmap.xml`, `sample_nuclei.jsonl`). Aucun outil n'est lancé, quel que soit `dry_run`.
+- **Outils réels** : nmap et nuclei sur les cibles du périmètre.
+
+**Ce qui reste vrai même en simulé**
+- l'aiguilleur et ses deux scores ;
+- la passerelle (Presidio tourne vraiment : le masquage est réel) ;
+- l'outbox et son contrôle ;
+- SSVC, la fiabilité des constats et les garde-fous ;
+- le chiffrement, le journal et les preuves.
+
+**Seul le texte de l'IA est factice.**
+
+**Comment le savoir à l'écran**
+- Le bandeau en haut à droite affiche « IA simulée (démo) » ou « IA réelle », ainsi que « Outils : simulation (dry-run) » ou « réels ».
+- Dans le rapport (section 5), chaque modèle est suivi de son mode (`mock` ou `live`), avec la mention « tokens estimés (IA simulée) ».
+- **En mode simulé, les tokens et le coût sont des estimations** (environ 4 caractères par token). Seul le mode réel donne les vrais chiffres du fournisseur.
+
+**Pourquoi un mode simulé ?** Il permet de montrer toute la chaîne sans Ollama ni clé d'API, sur n'importe quel PC (c'est le cas de celui de Nassirou), et de faire tourner les tests automatiques sans rien payer. **Les chiffres de qualité de l'IA et de coût réel ne viennent que du mode réel**, d'où la mesure à faire sur le PC d'Ayoub.
+
+### B.10 Outils et non-destructivité
+
+| Outil | Rôle | Commande construite par le code | Précautions |
+|---|---|---|---|
+| **nmap** | ports, services et versions (phase 2) | `nmap -sV -T3 --top-ports 1000 -oX …` | rythme « normal » (`-T3`), pas de scan agressif ; les hôtes exclus du périmètre sont passés en `--exclude` |
+| **nuclei** | recherche de failles connues (phase 3) | `nuclei -u … -severity medium,high,critical -ni -duc -jsonl -etags dos,intrusive,fuzz` | voir ci-dessous |
+| **nuclei (réseau)** | services non web vus par nmap : MySQL, SSH, SMB… (`network_scan: true`) | modèles `tcp`, `javascript`, `ssl` sur `hôte:port` | les ports de SafePent IA (8000) et d'Ollama (11434) ne sont jamais visés |
+| **katana** | exploration des pages et API cachées (`crawl: true`, désactivée par défaut) | `katana -d 2 -jc -ct 120s -rl 50` ; puis `nuclei -as` sur au plus 25 répertoires découverts | 50 requêtes/s au plus, 2 minutes au plus, images et polices ignorées |
+| **nuclei -id** (re-test) | reproduire **un seul** test déjà détecté (phase 5) | `nuclei -u <site> -id <test> -ni -duc` | **seulement après « Autoriser »**, et pour au plus 5 constats (`max_findings_to_verify`) |
+| whatweb | identification des technologies | sur la liste blanche, non utilisé par les phases actuelles | – |
+
+**Les règles de non-destructivité de nuclei**
+- `-etags dos,intrusive,fuzz` : les tests de **déni de service**, les tests **intrusifs** (écriture, envoi de fichiers) et le **fuzzing** sont exclus, même s'ils existent dans la base de nuclei.
+- `-ni` : pas d'Interactsh. Sinon, nuclei ferait contacter par la cible un **serveur public** (oast.live…), et un tiers apprendrait quelles cibles sont testées.
+- `-duc` : pas de vérification de mise à jour pendant la mission.
+- Seuls les niveaux **medium, high et critical** sont testés. On peut changer ce choix avec `nuclei_severity`.
+- **Rythme** : `nuclei_rate_limit` limite le nombre de requêtes par seconde. **Il n'est pas défini par défaut** : nuclei va alors à sa vitesse normale. Il est conseillé de mettre `nuclei_rate_limit: 50` pour une cible fragile ; c'est le cas d'Elasticsearch au labo, qui répond « 429 » quand il est saturé.
+
+**Avant de scanner**, chaque URL est contrôlée :
+- **cible injoignable** : elle est ignorée, avec l'événement `cible_injoignable` ;
+- **application en erreur** (page d'erreur, base de données absente…) : elle est scannée quand même. Le rapport prévient que les résultats peuvent être incomplets, avec l'événement `application_en_erreur`.
+
+**Délais** : 15 minutes par outil (`timeout_s: 900`) et 1 heure pour nuclei. Au-delà, l'outil est tué. Chaque sortie d'outil est gardée dans `runs/<mission>/evidence/` ; le fichier `.log` contient la commande exacte et les messages de l'outil.
+
+### B.11 Quand quelque chose échoue : la mission continue sans rien laisser sortir
+
+| Situation | Ce que fait SafePent IA | Trace |
+|---|---|---|
+| Masquage incertain ou valeur restée en clair | rien n'est envoyé, l'étape est refaite en local | `fail_closed` |
+| Plafond atteint (appels cloud, tokens, durée) | plus aucun envoi au cloud, repli local ; au-delà de la durée maximale, les re-tests restants sont annulés | `budget_atteint` |
+| Cloud indisponible (délai, clé invalide, réseau) | repli sur le modèle local. Le texte masqué déjà parti est quand même copié dans l'outbox. | `cloud_indisponible` |
+| Modèle local arrêté (Ollama éteint) | la mission continue, et l'analyse indique « ⚠ Analyse indisponible… vérifier qu'Ollama tourne » | `ia_indisponible` |
+| Réponse vide du modèle | message explicite à la place d'une section vide | `analyse_vide` |
+| Réponse coupée par la limite de longueur | une nouvelle tentative, avec une limite plus large ; sinon la mention « [Réponse tronquée] » | – |
+| Outil en échec | le code de retour et la dernière ligne d'erreur sont affichés, et le rapport y renvoie (`evidence/*.log`) | `tool_result` |
+| Outil absent (katana non installé) | l'étape est ignorée, la mission continue | `outil_indisponible` |
+| Mandat expiré, lettre absente ou modifiée (cible réelle) | **la mission ne démarre pas** | `mandat_refuse` |
+| Arrêt demandé par le pentesteur | voir B.7, point 7 | `mission_arretee` |
+
+**Principe** : en cas de doute, on **reste local**, on ne bloque pas la mission et on **trace tout**.
+
+### B.12 Le rapport, section par section
+
+Le rapport (`runs/<mission>/rapport.md`, affiché dans l'onglet Rapport) est écrit **en local**, avec les vraies valeurs réinjectées.
+
+| Section | Contenu | Version direction |
+|---|---|---|
+| 1. Synthèse exécutive | environ 5 lignes rédigées par l'IA pour la direction, avec la consigne de n'affirmer rien qui ne figure dans les constats | oui |
+| 2. Vulnérabilités priorisées | tableau trié : ID, constat, actif, sévérité, CVSS, EPSS, décision SSVC, re-test, fiabilité ; puis la justification SSVC de chaque constat | oui |
+| 3. Aiguillage et confidentialité | les deux scores et leurs raisons, la route, le taux de fuite, le contrôle de l'outbox, le sort de la table de correspondance | oui |
+| 4. Sécurité de la mission | pièges neutralisés, actions de l'IA signalées, mode de validation, validations accordées et refusées, plafonds atteints, cibles injoignables, outils en échec, alertes par constat | oui |
+| 5. Coût et performance | appels, tokens, durée et coût par modèle (local ou cloud), mode simulé ou réel, durée par phase | oui |
+| 6. Surface d'attaque | hôtes, ports, services et versions vus par nmap | non |
+| 7. Analyses détaillées | pour chaque constat analysé : l'élément observé, puis l'analyse de l'IA (exploitabilité, enchaînements, impact, vérification non destructive, correctif) | non |
+| 8. Preuves | renvoi vers `evidence_index.json`, `audit.jsonl`, `usage.jsonl` et `cloud_outbox.jsonl` | non |
+
+Une mission **arrêtée** produit à la place un rapport minimal : la phase de l'arrêt, l'heure, le nombre de constats relevés avant l'arrêt.
+
+### B.13 Le laboratoire et la mesure de détection
+
+Le labo (`lab/`) est un ensemble d'applications **volontairement vulnérables**. Leurs images viennent de Vulhub, sous licence MIT. Elles ont été choisies pour ce que nos outils savent détecter : des CVE connues et des erreurs de configuration.
+
+| Port | Application | Faille attendue (test nuclei) | Gravité |
+|---|---|---|---|
+| 3000 | OWASP Juice Shop (lancé à part, hors `docker-compose.yml`) | `prometheus-metrics` | moyenne |
+| 8081 | Apache 2.4.49 | `CVE-2021-41773`, `CVE-2021-42013` (traversée de répertoires, exécution de code) | haute / critique |
+| 8082 | phpMyAdmin 4.8.1 (+ MySQL 5.5) | `CVE-2018-12613` (inclusion de fichier) | haute |
+| 8083 | Tomcat 8 | `tomcat-default-login` (identifiants par défaut) | haute |
+| 8084 | ThinkPHP 5.0.23 | `thinkphp-5023-rce` (exécution de code) | critique |
+| 9200 | Elasticsearch 1.4.2 | `CVE-2015-1427` (exécution de code) | haute |
+
+**Sécurité du labo**
+- Tout écoute **uniquement sur 127.0.0.1** : rien n'est joignable depuis le réseau. Il ne faut jamais changer ce point.
+- Plusieurs services permettent d'exécuter du code : on arrête le labo après chaque séance (`docker compose down`).
+
+**Périmètre du labo** : `lab/scope.lab.yaml`, avec les cibles `127.0.0.1` et les 6 URL. Comme toutes les cibles sont sur la machine, c'est un **laboratoire** au sens de SafePent IA :
+- la lettre signée n'est pas exigée ;
+- Gemini gratuit est autorisé ;
+- la mission n'est jamais purgée automatiquement.
+
+**Vérité terrain** : `lab/attendu.yaml` contient trois listes.
+- **attendues** : les 6 failles volontairement présentes. Elles forment le **rappel**.
+- **aussi_valides** : de vraies failles secondaires. Elles sont comptées comme justes, mais pas dans le rappel.
+- **faux_positifs** : des erreurs du scanner vérifiées à la main. Exemple : `CVE-2019-11043` vise nginx avec PHP-FPM, alors que le conteneur tourne sous Apache avec mod_php.
+
+**`python -m inova.main eval-detection`**, après une mission « Outils réels » sur le labo, calcule :
+- le **rappel** : failles attendues trouvées / failles attendues ;
+- la **précision** : constats justes / constats annoncés. Elle est donnée **en fourchette** tant que des constats restent « à qualifier » : il faut les vérifier à la main puis les ranger dans `aussi_valides` ou `faux_positifs`.
+
+Les doublons ne comptent qu'une fois. Le résultat est aussi écrit dans `runs/<mission>/detection.json`.
+
+La même vérité terrain sert à la colonne « Tri juste » de la comparaison des modèles (D.2).
+
 ---
 
 ## Partie C. L'interface, onglet par onglet
@@ -297,7 +443,7 @@ Si le texte est jugé dangereux : « repli local ». Le bouton « Réinitialiser
 
 ### Historique
 
-Une ligne par mission, avec la date, les données (démo ou réelles), la classification, la route, les modèles utilisés, le nombre de constats, ACT / ATTEND, les appels cloud, les replis, les pièges, les entités masquées, les tokens, la durée et le résultat de l'outbox. « Ouvrir » recharge la mission dans les onglets Mission et Rapport.
+Une ligne par mission, avec la date, les données (démo ou réelles), la classification, la route, les modèles utilisés, le nombre de constats, ACT / ATTEND, les appels cloud, les replis, les pièges, les entités masquées, les tokens, la durée et le résultat de l'outbox. « Ouvrir » recharge la mission dans les onglets Mission et Rapport. Les étiquettes « démo » et « arrêtée » signalent les missions de démonstration et celles stoppées par le pentesteur.
 
 ### Taux de fuite
 
@@ -373,30 +519,218 @@ En ligne de commande, c'est équivalent : `python -m inova.main compare-models -
 
 ## Partie E. Commandes et fichiers
 
-| Commande | Rôle |
-|---|---|
-| `python -m inova.main web` | lance l'interface (127.0.0.1:8000) |
-| `python -m inova.main check` | vérifie Ollama, la passerelle et le cloud avec un texte fictif |
-| `python -m inova.main run --demo` | mission de démonstration en ligne de commande |
-| `python -m inova.main eval-leaks` | mesure du taux de fuite (corpus de 56 cas) |
-| `python -m inova.main eval-detection` | rappel et précision d'une mission face à `lab/attendu.yaml` |
-| `python -m inova.main verify` | intégrité d'une mission (journal, preuves, chiffrement) |
-| `python -m inova.main compare-models [--run last]` | comparaison des modèles |
-| `pytest` | tests automatisés |
+Toutes les commandes se lancent depuis le dossier du projet, avec l'environnement Python activé (`.venv\Scripts\Activate.ps1`). L'option globale `--settings <fichier>` permet d'utiliser un autre fichier de réglages ; elle se place **avant** le nom de la commande.
 
-| Fichier | Contenu |
-|---|---|
-| `config/settings.yaml` | réglages : modes, modèles, tarifs, seuils, passerelle, outils, budget |
-| `config/scope.yaml` | périmètre de la mission en cours |
-| `.env` | clés d'API, jamais versionnées |
-| `lab/` | labo Docker, périmètre du labo, vérité terrain |
-| `runs/<mission>/` | rapport, journal d'audit, outbox, preuves, `mission.json.enc` |
-| `runs/compare_*.json/.md` | comparaisons de modèles |
-| `.inova_vault/` | tables de correspondance chiffrées, détruites en fin de mission |
+| Commande | Rôle | Options |
+|---|---|---|
+| `python -m inova.main web` | lance l'interface (http://127.0.0.1:8000) | `--port 8001` : autre port · `--no-browser` : ne pas ouvrir le navigateur |
+| `python -m inova.main check` | diagnostic avant une vraie mission : modèle local, passerelle (texte masqué affiché), cloud via la passerelle, protection de la clé. Donne la marche à suivre pour chaque échec. | `--scope <fichier>` |
+| `python -m inova.main run --demo --auto-approve` | mission de démonstration complète en ligne de commande | `--demo` : données d'exemple, aucun outil lancé · `--auto-approve` : validations automatiques, **en démo seulement** · `--scope <fichier>` (sinon `config/scope.yaml`, ou à défaut `config/scope.example.yaml`) |
+| `python -m inova.main run --scope lab/scope.lab.yaml` | mission avec les outils réels (si `dry_run: false`). Les validations sont demandées dans le terminal ; sans terminal, la réponse est un refus. | idem |
+| `python -m inova.main route` | affiche la décision de l'aiguilleur (scores, route, raisons) pour le périmètre | `--scope` |
+| `python -m inova.main mask "texte"` | montre la passerelle sur un texte : ce qui est détecté, le texte masqué, la réinjection | `--scope` |
+| `python -m inova.main eval-leaks` | mesure du taux de fuite sur le corpus de 56 cas | `--model fr_core_news_sm` : comparer un autre modèle spaCy · `--corpus <fichier>` |
+| `python -m inova.main eval-detection` | rappel et précision d'une mission face à `lab/attendu.yaml` (B.13) | `--run <dossier>` (par défaut la dernière) · `--expected <fichier>` |
+| `python -m inova.main verify` | intégrité d'une mission : chaîne du journal, empreintes des preuves, sceau de l'index, déchiffrement | `--run <dossier>` (par défaut la dernière) |
+| `python -m inova.main compare-models --run last` | comparaison des modèles sur les constats réels d'une mission (partie D) | `--models a,b,c` (sinon la liste `compare_models`) · `--limit 8` : nombre de constats · `--repeat 3` : répéter pour mesurer la stabilité · sans `--run` : constats fictifs · `--no-mask` : uniquement avec les constats **fictifs** (avec `--run`, le masquage est imposé par le code) |
+| `pytest -q` | tests automatisés (108) | `pytest -q tests/test_stop.py` : un seul fichier |
+
+| Fichier ou dossier | Contenu | Versionné ? |
+|---|---|---|
+| `config/settings.yaml` | réglages (partie G) | oui |
+| `config/scope.example.yaml` | périmètre d'exemple (client fictif) | oui |
+| `config/scope.yaml` | périmètre de la mission en cours, enregistré depuis l'onglet Périmètre | **non** |
+| `config/mandats/` | lettres de mission signées (PDF) | **non** |
+| `config/secrets_labo.txt` | valeurs à rechercher en plus dans l'outbox (labo) | **non** |
+| `.env` | clés d'API (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`…) et éventuellement `INOVA_PASSPHRASE` | **non** |
+| `lab/` | labo Docker, `scope.lab.yaml`, `attendu.yaml` | oui |
+| `runs/<mission>/` | `rapport.md`, `audit.jsonl`, `usage.jsonl`, `cloud_outbox.jsonl`, `evidence/` + `evidence_index.json`, `mission.json.enc`, `summary.json.enc`, `detection.json` | **non** |
+| `runs/compare_*.json` / `.md` | comparaisons de modèles (réponses masquées) | **non** |
+| `.inova_vault/` | tables de correspondance chiffrées (détruites en fin de mission) et, à défaut de coffre Windows, le fichier `.key` | **non** |
+| `tests/fixtures/` | sorties d'exemple de la démo, corpus de fuite | oui |
+| `docs/` | ce guide | oui |
 
 **Rappel des règles**
-- Jamais de test sans mandat signé.
+- Jamais de test sans mandat signé. La plateforme l'impose désormais pour toute cible réelle (B.7, point 8).
 - Jamais de données réelles de client dans le labo ou les tests.
 - Ne jamais désactiver la passerelle.
 - Clés uniquement dans `.env`.
-- Gemini gratuit uniquement sur le labo.
+- Gemini gratuit uniquement sur le labo. La plateforme le refuse pour une autre cible.
+
+---
+
+## Partie F. Installation et premier démarrage
+
+**Mode démo** : suffit pour montrer toute la chaîne, sans Ollama, sans clé et sans Docker.
+
+```powershell
+git clone https://github.com/DIALLONassirou/Inovas.git
+cd Inovas
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python -m spacy download fr_core_news_md
+python -m spacy download en_core_web_sm
+python -m inova.main web
+```
+
+Ensuite, dans l'interface : onglet **Mission**, source **Démo**, puis **Lancer la mission**.
+
+**Mode réel** : vrais modèles et vrais outils, sur le PC d'Ayoub.
+
+1. Installer le connecteur des modèles. Le paquet est volumineux :
+   `pip install --default-timeout=300 --retries 10 -r requirements-live.txt`
+2. Installer **Ollama**, puis lancer `ollama pull qwen2.5:7b` (et les autres modèles de D.3 pour la comparaison).
+3. Copier `.env.example` en `.env`, puis remplir `ANTHROPIC_API_KEY` et `GEMINI_API_KEY`. Les clés ne vont **jamais** ailleurs.
+4. Installer **nmap**, **nuclei** et, en option, **katana**, puis les rendre accessibles dans le PATH (par exemple dans `C:\Tools`).
+5. Dans `config/settings.yaml` : `local_mode: live`, `cloud_mode: live`, `dry_run: false`. Conseillé : `nuclei_rate_limit: 50`.
+6. Démarrer le labo :
+   - `cd lab`, puis `docker compose up -d --build` (environ 2 Go au premier lancement) ;
+   - lancer aussi Juice Shop sur le port 3000 ;
+   - copier `lab/scope.lab.yaml` dans `config/scope.yaml`.
+7. Lancer `python -m inova.main check` et attendre « Tout est prêt. ».
+8. Lancer `python -m inova.main web`, puis une mission avec la source **Outils réels**.
+
+**La clé de chiffrement** est créée automatiquement au premier lancement, dans le Gestionnaire d'identification Windows (service « INOVA »). Si ce coffre est indisponible, la clé est écrite dans `.inova_vault/.key`, ce que `check` signale comme une protection faible. On peut aussi la dériver d'une phrase secrète avec `INOVA_PASSPHRASE` dans le `.env`.
+
+**Cible réelle (hors labo)** : il faut d'abord joindre la lettre de mission signée dans l'onglet Périmètre, sinon la mission est refusée.
+
+---
+
+## Partie G. Référence des réglages (`config/settings.yaml`)
+
+| Section | Réglage | Valeur par défaut | Effet |
+|---|---|---|---|
+| `engagement` | `id` | `ENG-2026-001` | identifiant de la mission ; il débute le nom du dossier `runs/<id>_<date>` |
+| | `language` | `fr` | langue de détection de la passerelle |
+| | `output_dir` | `runs` | où sont écrites les missions |
+| `llm` | `local_mode` / `cloud_mode` | `mock` | simulé ou réel (B.9) |
+| | `local_model` | `ollama/qwen2.5:7b` | modèle local par défaut, modifiable dans l'interface |
+| | `local_api_base` | `http://localhost:11434` | adresse d'Ollama |
+| | `cloud_model` | `anthropic/claude-haiku-5-5` | modèle cloud par défaut |
+| | `cloud_api_base` | `null` | à renseigner seulement pour une passerelle d'entreprise ou Azure |
+| | `temperature` | `0.2` | régularité des réponses du modèle local |
+| | `cloud_temperature` | `null` | `null` = valeur du modèle (Claude Haiku 5.5 refuse une température imposée) |
+| | `timeout_s` | `120` | délai maximal d'un appel |
+| | `retries`, `max_tokens` | `1`, `3000` | (non écrits dans le fichier, valeurs du code) nouvel essai si l'API est surchargée ; longueur maximale d'une réponse |
+| `budget` | `max_cloud_calls` | `20` | appels cloud au plus par mission |
+| | `max_total_tokens` | `200000` | tokens au plus par mission |
+| | `max_mission_minutes` | `60` | durée maximale ; au-delà, les re-tests restants sont annulés |
+| `pricing` | `cloud_input_per_million` / `cloud_output_per_million` | `0.10` / `0.50` | tarif du modèle cloud, en dollars, pour le calcul du coût |
+| `router` | `complexity_threshold` | `0.55` | seuil « pentest lourd » (B.3) |
+| | `sensitivity_threshold` | `0.70` | seuil « données trop sensibles » |
+| | `use_slm_refinement` | `false` | le modèle local peut **augmenter** la sensibilité, jamais la baisser |
+| `gateway` | `min_confidence` | `0.60` | en dessous, une détection est jugée incertaine |
+| | `uncertain_band` | `0.35` | entre 0,35 et 0,60 : incertain, donc repli local |
+| | `max_uncertain_spans` | `0` | aucune incertitude tolérée avant un envoi |
+| | `vault_dir` | `.inova_vault` | dossier des tables de correspondance |
+| | `vault_retention_days` | `0` | 0 = table détruite en fin de mission ; N = conservée N jours |
+| | `spacy_models` | fr : md puis sm ; en : sm | le premier modèle installé est utilisé |
+| `security` | `key_store` | `auto` | coffre Windows s'il existe, sinon fichier `.key` |
+| | `encrypt_missions` | `true` | `mission.json` et `summary.json` chiffrés |
+| | `mandate_dir` | `config/mandats` | dossier des lettres signées |
+| | `mission_retention_days` | `0` | 0 = missions gardées sans limite (B.7, point 9) |
+| `tools` | `dry_run` | `true` | outils affichés sans être lancés |
+| | `timeout_s` | `900` | délai maximal par outil (nuclei : 1 h au moins) |
+| | `allowlist` | nmap, whatweb, nuclei, katana | seuls outils autorisés |
+| | `crawl`, `crawl_max_urls` | `false`, `25` | exploration katana (B.10) |
+| | `network_scan` | `true` | nuclei sur les services non web |
+| | `nuclei_severity` | `medium,high,critical` | (non écrit dans le fichier) niveaux testés |
+| | `nuclei_exclude_tags` | `dos,intrusive,fuzz` | (non écrit dans le fichier) familles de tests interdites |
+| | `nuclei_rate_limit` | non défini | requêtes par seconde au plus ; 50 conseillé |
+| `guardrails` | `require_approval_for` | `exploitation` | phases où la validation humaine est exigée |
+| | `max_findings_to_verify` | `5` | constats analysés et proposés au re-test |
+| `models` | `local`, `cloud` | 4 locaux, 3 cloud | **liste fermée** des modèles proposés dans l'interface, avec leur tarif ; `lab_only` = réservé au labo |
+| `compare_models` | – | 6 modèles | modèles cochés par défaut dans la comparaison |
+
+---
+
+## Partie H. Carte du code : quel fichier fait quoi
+
+| Dossier / fichier | Rôle |
+|---|---|
+| `inova/main.py` | les commandes (partie E) |
+| `inova/orchestrator.py` | enchaîne les 7 phases ; ouvre et détruit la table ; gère l'arrêt et la conservation |
+| `inova/diagnostic.py` | la commande `check` |
+| **`inova/phases/`** | |
+| `p1_config.py` | lecture du mandat et aiguillage |
+| `p2_recon.py` | nmap et la synthèse locale de la surface d'attaque |
+| `p3_vulnscan.py` | nuclei, katana, services réseau, contrôle de santé des cibles |
+| `coherence.py` | fiabilité des constats : confirmée, douteuse, doublons |
+| `p4_priorisation.py` | EPSS, KEV et l'arbre SSVC de la CISA |
+| `p5_exploitation.py` | analyse par l'IA, validation humaine, re-test |
+| `p6_preuves.py` | empreintes SHA-256 et sceau HMAC |
+| `p7_rapport.py` | synthèse, rapport en 8 sections, contrôle de l'outbox |
+| **`inova/router/`** | |
+| `aiguilleur.py` | les deux scores et la route (B.3) |
+| `reasoner.py` | une étape d'IA : local ou cloud, repli (fail-closed), budget, outbox, revue des actions |
+| **`inova/gateway/`** | |
+| `passerelle.py` | détection, masquage, vérification finale, réinjection (B.4) |
+| `recognizers.py` | nos détecteurs : IP, serveurs, secrets, IBAN, CIN, termes du client… |
+| `vault.py` | la table de correspondance chiffrée, sa destruction et sa purge |
+| **`inova/guardrails/`** | |
+| `scope.py` | périmètre et dates du mandat |
+| `mandate.py` | lettre de mission signée (SHA-256) |
+| `approval.py` | validation dans le terminal |
+| `injection.py` | neutralisation des instructions piégées |
+| `actions.py` | actions autorisées (re-test seulement) et repérage des propositions dangereuses de l'IA |
+| `stop.py` | bouton d'arrêt |
+| **`inova/llm/`** | |
+| `client.py` | appels aux modèles (simulé ou réel), mesure des tokens et du coût, refus de tout texte non masqué vers le cloud |
+| `catalog.py` | liste fermée des modèles, règle « Gemini gratuit = labo seulement » |
+| **`inova/core/`** | |
+| `config.py` | lecture et validation du périmètre et du `.env` |
+| `context.py` | l'état d'une mission en cours |
+| `models.py` | structures : constat, service, route… |
+| `budget.py` | plafonds de mission |
+| `audit.py` | journal d'audit chaîné |
+| `crypto.py` | clé, chiffrement, chaîne et sceau |
+| `results.py` | enregistrement, historique et purge des missions |
+| **`inova/tools/runner.py`** | lancement encadré des outils : liste blanche, périmètre, pas de shell, `dry_run`, arrêt |
+| **`inova/eval/`** | |
+| `leak_eval.py` | taux de fuite |
+| `outbox_audit.py` | contrôle de l'outbox |
+| `detection.py` | rappel et précision sur le labo |
+| `integrity.py` | la commande `verify` |
+| `compare_models.py` | comparaison des modèles |
+| **`inova/web/`** | |
+| `server.py` | serveur local (127.0.0.1 seulement, protection CSRF) |
+| `api.py` | ce que l'interface appelle |
+| `static/index.html` | l'interface |
+| `tests/` | tests automatisés : un fichier par sujet (`test_passerelle`, `test_aiguilleur`, `test_scope`, `test_ssvc`, `test_guardrails`, `test_stop`, `test_mandat_conservation`…) |
+
+---
+
+## Partie I. Glossaire
+
+| Terme | Signification |
+|---|---|
+| **Pentest** (test d'intrusion) | test de sécurité **autorisé** d'un système, pour trouver ses failles avant un attaquant |
+| **Mandat / lettre de mission** | autorisation écrite et signée du client : quoi tester, quand et par qui. Sans elle, un pentest est illégal. |
+| **Périmètre** (*scope*) | la liste exacte des cibles autorisées, et des exclusions |
+| **SLM / LLM** | petit modèle de langage (local, sur le poste) / grand modèle de langage (dans le cloud, chez un fournisseur) |
+| **Ollama** | logiciel qui fait tourner un modèle de langage sur le poste |
+| **LiteLLM** | bibliothèque qui appelle n'importe quel modèle (Ollama, Anthropic, Google…) de la même façon |
+| **Route** | LOCAL, LOCAL_RESTRICTED ou CLOUD : où l'IA a le droit de travailler pour cette mission |
+| **Passerelle** | le filtre qui masque les données sensibles avant tout envoi au cloud |
+| **Presidio / spaCy** | outils de Microsoft et d'Explosion qui repèrent noms, adresses, numéros… dans un texte |
+| **Jeton** | valeur de remplacement, par exemple `[IP_1]` ou `[HOSTNAME_2]` |
+| **Table de correspondance** (coffre, *vault*) | lien entre chaque jeton et sa vraie valeur ; chiffrée, puis détruite en fin de mission |
+| **Réinjection** | remettre les vraies valeurs dans la réponse du cloud, sur le poste |
+| **Fail-closed / repli local** | au moindre doute, on n'envoie rien et on travaille en local |
+| **Outbox** | copie exacte de tout ce qui a quitté la machine (`cloud_outbox.jsonl`) |
+| **Fuite effective / brute** | valeurs qui seraient vraiment parties / valeurs encore visibles avant la vérification finale |
+| **Injection de prompt** | texte piégé placé par la cible pour détourner l'IA (« ignore tes instructions… ») |
+| **CVE** | identifiant public d'une faille connue (CVE-2021-41773…) |
+| **CVSS / EPSS / KEV** | gravité technique (0 à 10) / probabilité d'exploitation sous 30 jours (0 à 1) / liste des failles exploitées en ce moment (B.6) |
+| **SSVC** | arbre de décision de la CISA : ACT, ATTEND, `TRACK*`, TRACK |
+| **Faux positif** | faille annoncée par un outil mais absente en réalité |
+| **Rappel / précision** | part des vraies failles trouvées / part des constats annoncés qui sont justes |
+| **Re-test** | relancer **un seul** test déjà détecté pour confirmer la faille, sans attaque |
+| **Dry-run** | les commandes sont affichées, pas lancées |
+| **Mode simulé (mock) / réel (live)** | réponse de l'IA fabriquée / vrai appel au modèle (B.9) |
+| **Journal d'audit chaîné** | chaque ligne contient l'empreinte de la précédente : impossible de modifier ou de supprimer une ligne sans que cela se voie |
+| **SHA-256 / HMAC** | empreinte d'un fichier (change si un seul octet change) / empreinte signée avec une clé secrète |
+| **Fernet** | méthode de chiffrement (AES-128 + HMAC-SHA256) de la bibliothèque `cryptography` |
+| **Labo / laboratoire** | applications vulnérables sur la machine elle-même (127.0.0.1) : aucune donnée de client |
+| **Interactsh** | service public de nuclei pour détecter des failles « à l'aveugle » ; désactivé (`-ni`) car il révélerait les cibles à un tiers |
