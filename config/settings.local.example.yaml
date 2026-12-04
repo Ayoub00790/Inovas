@@ -16,3 +16,8 @@ compare_models:
   - "gemini/gemini-flash-latest"
   - "gemini/gemini-flash-lite-latest"
   - "anthropic/claude-haiku-5-5"
+
+# Outils réels (nmap, nuclei, katana) sur le LABORATOIRE uniquement (127.0.0.1, docker compose up).
+# Enlever le # des deux lignes ci-dessous pour lancer les vrais scans au lieu de les afficher.
+# tools:
+#   dry_run: false
