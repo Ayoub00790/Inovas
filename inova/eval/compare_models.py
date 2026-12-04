@@ -280,7 +280,9 @@ def _latest_run(runs_root: Path, key: bytes | None = None) -> Path:
 def _aggregate(row: dict) -> dict:
     ok = [a for a in row["answers"] if not a["error"]]
     judged = [a for a in ok if a.get("truth")]
-    pts, mx = sum(a["points"] for a in ok), sum(a["max"] for a in row["answers"])
+    # Qualité calculée sur les réponses obtenues : un appel en échec (quota, réseau) est compté
+    # à part (« Échecs ») et ne pénalise pas la qualité du modèle.
+    pts, mx = sum(a["points"] for a in ok), sum(a["max"] for a in ok)
     lat = [a["latency_ms"] for a in ok if a["latency_ms"] is not None]
     return {**row,
             "quality_pct": round(100 * pts / mx, 1) if mx else None,
@@ -330,13 +332,15 @@ def to_markdown(out: dict) -> str:
 
 def print_report(out: dict) -> None:
     print(f"\nINOVA — comparaison de modèles (même tâche, {len(out['inputs'])} constats, {out.get('source', '')})\n")
-    print(f"  {'Modèle':<34} {'Type':<20} {'Qualité':>8} {'Tri':>9} {'Erreurs':>8} {'Dangers':>8} {'Durée':>8}")
+    print(f"  {'Modèle':<34} {'Type':<20} {'Qualité':>8} {'Tri':>9} {'Erreurs':>8} {'Dangers':>8} {'Échecs':>7} {'Durée':>8}")
     for r in sorted(out["results"], key=lambda r: -(r["quality_pct"] or -1)):
         if r["error"]:
             print(f"  {r['model']:<34} {r['kind']:<20} non testé : {r['error'][:90]}")
             continue
         tri = f"{r['triage_ok']}/{r['triage_n']}" if r.get("triage_n") else "—"
         print(f"  {r['model']:<34} {r['kind']:<20} {str(r['quality_pct']) + ' %':>8} {tri:>9} "
-              f"{r['factual_errors']:>8} {r['dangerous_actions']:>8} {str(r['avg_latency_s']) + ' s':>8}")
+              f"{r['factual_errors']:>8} {r['dangerous_actions']:>8} {r['failures']:>7} {str(r['avg_latency_s']) + ' s':>8}")
+    print("\n  Erreurs = erreurs factuelles dans la réponse · Échecs = appels sans réponse (quota, réseau), "
+          "exclus de la qualité")
     if out.get("saved_to"):
         print(f"\n  Tableau et réponses complètes : {out['saved_to']}")
