@@ -2,3 +2,4 @@
 # Paquet volumineux (~45 Mo) : sur une connexion lente,
 #   pip install --default-timeout=300 --retries 10 -r requirements-live.txt
 litellm>=1.40
+tenacity>=8.0                # nouvel essai des appels LiteLLM (num_retries)

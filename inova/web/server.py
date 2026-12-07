@@ -18,6 +18,7 @@ from .api import InovaAPI
 
 STATIC = Path(__file__).resolve().parent / "static"
 MAX_BODY = 1_000_000
+MAX_UPLOAD = 15_000_000          # lettre de mission : PDF de 10 Mo au plus, encodé en base64
 FONTS = {"/fonts/source-sans-3.woff2": "source-sans-3.woff2",
          "/fonts/source-serif-4.woff2": "source-serif-4.woff2"}
 
@@ -25,9 +26,13 @@ FONTS = {"/fonts/source-sans-3.woff2": "source-sans-3.woff2",
 def make_handler(api: InovaAPI, port: int):
     posts = {"/api/route": api.route, "/api/mask": api.mask, "/api/reset": api.reset_vault,
              "/api/run": api.run, "/api/scope": api.save_scope, "/api/eval": api.evaluate,
-             "/api/mission/start": api.mission_start, "/api/mission/decide": api.mission_decide}
+             "/api/mission/start": api.mission_start, "/api/mission/decide": api.mission_decide,
+             "/api/compare/start": api.compare_start, "/api/mission/stop": api.mission_stop,
+             "/api/mandate": api.mandate_upload}
     gets = {"/api/info": api.info, "/api/scope": api.get_scope, "/api/history": api.history,
-            "/api/mission/status": api.mission_status, "/api/eval/models": api.eval_models}
+            "/api/mission/status": api.mission_status, "/api/eval/models": api.eval_models,
+            "/api/models": api.models, "/api/compare/status": api.compare_status,
+            "/api/compare/list": api.compare_list}
     allowed_origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
 
     class Handler(BaseHTTPRequestHandler):
@@ -67,6 +72,8 @@ def make_handler(api: InovaAPI, port: int):
                 self._guarded(gets[path])
             elif path.startswith("/api/history/"):
                 self._guarded(api.history_item, unquote(path[len("/api/history/"):]))
+            elif path.startswith("/api/compare/"):
+                self._guarded(api.compare_item, unquote(path[len("/api/compare/"):]))
             else:
                 self._json(404, {"error": "introuvable"})
 
@@ -79,7 +86,7 @@ def make_handler(api: InovaAPI, port: int):
             if fn is None:
                 return self._json(404, {"error": "introuvable"})
             length = int(self.headers.get("Content-Length") or 0)
-            if length > MAX_BODY:
+            if length > (MAX_UPLOAD if self.path == "/api/mandate" else MAX_BODY):
                 return self._json(413, {"error": "requête trop grande"})
             try:
                 payload = json.loads(self.rfile.read(length) or b"{}")
@@ -102,7 +109,7 @@ def serve(port: int = 8000, open_browser: bool = True) -> None:
     threading.Thread(target=api.passerelle, daemon=True).start()
     httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(api, port))
     url = f"http://127.0.0.1:{port}"
-    print(f"\n  INOVA — interface locale : {url}\n  (Ctrl+C pour arrêter)\n")
+    print(f"\n  SafePent IA — interface locale : {url}\n  (Ctrl+C pour arrêter)\n")
     if open_browser:
         import webbrowser
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()

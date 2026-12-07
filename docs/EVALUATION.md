@@ -1,4 +1,4 @@
-# INOVA — Mesure du taux de fuite de la passerelle
+# SafePent IA — Mesure du taux de fuite de la passerelle
 
 Commande : `python -m inova.main eval-leaks` (ou onglet **Évaluation** de l'interface).
 Corpus : `tests/fixtures/leak_cases.json` — **56 cas fictifs**, 84 valeurs sensibles, 41 éléments
@@ -23,6 +23,8 @@ adresses, CIN, données obfusquées).
 | 1 — détecteurs initiaux | `fr_core_news_sm` | **20,9 %** (14/67) | 76,5 % (13/17) | 32,1 % (27/84) | 1,8 % | 2,4 % |
 | 2 — détecteurs améliorés | `fr_core_news_sm` | **3,0 %** (2/67) | 29,4 % (5/17) | 8,3 % (7/84) | 0,0 % | 0,0 % |
 | 2 — détecteurs améliorés | `fr_core_news_md` | **0,0 %** (0/67) | 29,4 % (5/17) | 6,0 % (5/84) | 0,0 % | 0,0 % |
+| 2 — détecteurs améliorés | `fr_core_news_lg` | **0,0 %** (0/67) | 35,3 % (6/17) | 7,1 % (6/84) | 0,0 % | 0,0 % |
+| 3 — valeurs déguisées (4 déc.) | `fr_core_news_md` | **0,0 %** (0/67) | **5,9 %** (1/17) | 1,2 % (1/84) | 0,0 % | 0,0 % |
 
 ### Ce que l'itération 1 a révélé (et ce qui a été corrigé)
 - Secrets au format `.env` (`DB_PASSWORD=…`), JSON (`"password": "…"`), PHP `define('DB_PASSWORD', '…')`,
@@ -40,6 +42,12 @@ adresses, CIN, données obfusquées).
 Les **noms de personnes dans un tableau** (sortie sqlmap) échappaient au petit modèle `sm` ; le modèle
 `md` les détecte, ainsi que des noms écrits en minuscules et des adresses. C'est ce qui fait passer la
 fuite effective standard de 3,0 % à **0 %**. Coût : ~40 Mo à télécharger.
+
+### Pourquoi pas le grand modèle `lg` (mesure du 3 décembre 2026)
+Question des encadrants : un modèle plus gros ferait-il mieux ? Mesuré sur le même corpus, `lg` (~570 Mo)
+n'apporte **rien sur les cas standard** (0/67, comme `md`) et laisse passer **une valeur difficile de
+plus** : le nom « el amrani » écrit en minuscules dans une phrase (cas F3), que `md` détecte. Plus gros
+ne veut donc pas dire meilleur ici. **Choix retenu : `md`**, meilleur résultat mesuré, 14 fois plus léger.
 
 ## Constat de la première mission réelle (Claude Haiku 5.5) : le masquage peut gêner le raisonnement
 
@@ -130,11 +138,12 @@ Enseignements :
 
 ## Limites restantes (assumées, à présenter dans le mémoire)
 
-| Cas | Pourquoi il fuit encore | Piste |
+| Cas | État au 4 décembre | Piste |
 |---|---|---|
-| Nom d'hôte Windows sans domaine (`SRV-PAIE-01`) | indiscernable d'un code produit sans contexte ; un motif large masquerait aussi les CVE | inventaire des hôtes du client dans la deny-list du périmètre |
-| Identifiants encodés en base64 sans préfixe `Basic` | une chaîne base64 isolée ressemble à n'importe quel jeton | décodage + re-analyse des chaînes base64 |
-| Mot de passe épelé (`A-d-m-1-n…`), IP en hexadécimal | obfuscation volontaire | hors de portée d'un masquage par motifs : relève de la vigilance humaine |
+| Nom d'hôte Windows sans domaine (`SRV-PAIE-01`) | corrigé (itération 3) pour les noms qui suivent les conventions courantes ; un nom hors convention n'est masqué que s'il est déclaré | déclarer l'inventaire des hôtes du client dans `targets.hostnames` |
+| Identifiants encodés en base64 sans préfixe `Basic` | corrigé (itération 3) : décodage puis analyse | — |
+| IP en hexadécimal | corrigé (itération 3) si l'adresse est privée ou dans le périmètre | — |
+| Mot de passe épelé (`A-d-m-1-n…`) | fuit toujours | hors de portée d'un masquage par motifs : relève de la vigilance humaine |
 
 Ces limites renforcent l'intérêt de l'**aiguillage** : pour un périmètre très sensible, la route
 `LOCAL_RESTRICTED` n'envoie rien, quelle que soit la qualité du masquage.
@@ -191,12 +200,12 @@ et les sorties brutes des outils (`evidence/`, scellées par SHA-256) ; protecti
 chiffrement du disque (BitLocker).
 
 ### 3. Priorisation alignée sur le SSVC de la CISA
-L'ancienne règle (exploitation, exposition, criticité) était « inspirée » de SSVC. INOVA applique
+L'ancienne règle (exploitation, exposition, criticité) était « inspirée » de SSVC. SafePent IA applique
 maintenant l'**arbre officiel de la CISA** (guide CISA, tableau 9, 36 feuilles), recopié et testé
-feuille par feuille (`tests/test_ssvc.py`). Ce qu'INOVA ajoute : la façon de renseigner chaque point
+feuille par feuille (`tests/test_ssvc.py`). Ce que SafePent IA ajoute : la façon de renseigner chaque point
 à partir des sorties des outils, avec sa justification dans le rapport.
 
-| Point de décision (CISA) | Valeurs | Comment INOVA le renseigne |
+| Point de décision (CISA) | Valeurs | Comment SafePent IA le renseigne |
 |---|---|---|
 | Exploitation | none / PoC / active | **catalogue KEV de la CISA** (téléchargé, rien n'est envoyé) ; à défaut étiquette `kev` du test ou EPSS ≥ 0,5 ; PoC si EPSS ≥ 0,05 ou test public confirmé de gravité haute |
 | Automatable | no / yes | « yes » si l'outil l'a atteinte à distance sans compte ; « no » si victime nécessaire (XSS, CSRF) ou compte requis (vecteur CVSS) |
@@ -225,3 +234,48 @@ La section 3 du rapport contient maintenant : le tableau des deux scores avec le
 lecture, la matrice de décision avec la route retenue, le détail du calcul, puis le **taux de fuite de
 la mission** (valeurs masquées, envois vérifiés, valeurs retrouvées en clair, taux) et la **mesure de
 référence** du corpus (dernier `eval-leaks`).
+
+## Corrections du 4 décembre 2026 (suite au point encadrants)
+
+### Itération 3 de la passerelle : valeurs déguisées
+| Cas difficile | Avant | Correction |
+|---|---|---|
+| Nom de machine Windows sans domaine (`SRV-PAIE-01`, deux cas) | fuyait | motif des préfixes de nommage des parcs Windows (SRV, DC, WKS, PC, VM…), en majuscules et terminé par un numéro ; inventaire des machines du client (`targets.hostnames`) et actifs de la criticité masqués d'office |
+| Identifiants encodés en base64 | fuyait | la chaîne est décodée : si elle donne « identifiant:mot_de_passe » ou contient une valeur sensible, elle est masquée comme un secret |
+| IP en hexadécimal (`0x0A0A0014`) | fuyait | convertie ; masquée si l'adresse est privée ou dans le périmètre (une adresse mémoire d'une trace d'erreur reste lisible) |
+| Mot de passe épelé (`A-d-m-1-n-2-0-2-6`) | fuit toujours | limite assumée : aucun motif ne le distingue d'un identifiant technique |
+
+Résultat : fuite effective **5,9 %** sur les cas difficiles (29,4 % avant), 0 % sur les cas standard,
+**0 % de sur-masquage** : `PHP-CGI`, les CVE, `X-Frame-Options`, `SQL-INJECTION` et les adresses mémoire
+restent lisibles (test dédié). Mise en garde : ces détecteurs ont été conçus après avoir vu les échecs du
+corpus ; comme pour l'itération 2, le chiffre est optimiste tant qu'il n'est pas confirmé sur un jeu de test
+indépendant.
+
+### Table de correspondance : un coffre par mission
+- Un coffre neuf par mission (nom = dossier de la mission), jamais réinitialisé pendant la mission.
+- `security.vault_retention_days: 0` (par défaut) : détruit dès le rapport écrit et l'outbox contrôlée
+  (contenu vidé, fichier écrasé puis supprimé). Un nombre N : conservé chiffré N jours, puis purgé au
+  lancement d'une mission suivante.
+- Onglet Passerelle : table en mémoire uniquement, vidée après 15 minutes d'inactivité ou quand le
+  périmètre change.
+- Les anciens coffres partagés par toutes les missions d'un engagement (`ENG-2026-001.vault`) ne sont
+  plus utilisés ; `check` les signale, ils sont à supprimer une fois les rapports livrés.
+
+### Compteurs du tableau de bord
+- Sélecteur « Dernière mission / Toutes les missions » (dernière par défaut).
+- « N remplacements par des jetons, pour M valeurs différentes ».
+- « X valeur(s) réelle(s) retrouvée(s) dans l'outbox, sur Y valeurs connues vérifiées », avec le détail
+  (mission, phase, type, aperçu de 3 caractères, source) et un lien vers la mission.
+- Commande `python -m inova.main outbox` : même détail en console.
+
+### Comparaison de modèles sur une vraie mission
+`python -m inova.main compare-models --run derniere` (ou le nom d'un dossier de mission) : les constats
+d'une vraie mission du laboratoire sont analysés par chaque modèle, qui doit aussi trancher « faille
+réelle » ou « faux positif probable ». Le verdict est comparé à `lab/attendu.yaml` : colonne **Tri des
+constats**. Les outils ne sont pas relancés ; seuls les modèles changent. Rappel : ce ne sont pas les
+modèles qui détectent les failles (ce sont les outils) ; on mesure ce que le modèle change.
+
+### Choix du modèle dans l'interface
+Onglet Mission : modèle local (parmi ceux installés dans Ollama) et modèle cloud (parmi ceux configurés,
+avec l'indication « clé absente »). Toute autre valeur est refusée par le serveur.
+

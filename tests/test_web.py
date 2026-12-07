@@ -49,6 +49,19 @@ def test_mission_secret_ne_sort_rien(api):
     assert r["outbox"] == [] and all(t["path"] == "LOCAL" for t in r["trace"])
 
 
+def test_coffre_detruit_apres_mission(api):
+    """Remarque des encadrants : la table de correspondance ne survit pas à la mission (réglage par défaut)."""
+    r = api.run({"data_classification": "interne"})
+    assert r["decision"]["route"] == "CLOUD"
+    assert r["vault"]["name"] == r["run"] and r["vault"]["destroyed"]
+    assert not list((api.root / ".inova_vault").glob("*.vault"))
+    assert "détruite à la fin de la mission" in r["report"]
+    # tableau de bord : chaque compteur a son dénominateur
+    m = next(m for m in api.history()["missions"] if m["run"] == r["run"])
+    assert m["distinct_values"] == r["vault"]["entries"] > 0
+    assert m["outbox_checked"] is not None and m["outbox_leak_details"] == []
+
+
 def test_mission_interactive_autoriser_puis_refuser(api):
     api.mission_start({"data_classification": "interne", "interactive": True})
     answers = [True]                       # 1er re-test autorisé, les suivants refusés
@@ -113,7 +126,16 @@ def test_requete_illisible_ne_fait_pas_planter_le_serveur():
         for raw in (b"\x16\x03\x01\x02\x00\x01\x00\x01\xfc\x03\x03\r\n\r\n", b"HELP\r\n\r\n", b"GET / HTTP/9.9\r\n\r\n"):
             with socket.create_connection(("127.0.0.1", srv.server_address[1]), timeout=3) as c:
                 c.sendall(raw)
-                c.recv(1024)
+                try:
+                    c.recv(1024)
+                except socket.timeout:
+                    # Python 3.12 n'envoie aucune réponse à un début de poignée de main TLS
+                    # (même le serveur standard) : ce qui compte, c'est l'absence d'exception.
+                    assert raw.startswith(b"\x16\x03")
+        # le serveur répond toujours après ces requêtes
+        with socket.create_connection(("127.0.0.1", srv.server_address[1]), timeout=3) as c:
+            c.sendall(b"GET /api/info HTTP/1.0\r\n\r\n")
+            assert c.recv(1024).startswith(b"HTTP/1.0 200")
     finally:
         srv.shutdown()
     assert errors == []
@@ -143,3 +165,34 @@ def test_mission_reelle_force_la_validation(api, monkeypatch):
     monkeypatch.setattr(orch, "run_with", lambda *a, **k: captured.update(k) or (_ for _ in ()).throw(RuntimeError("stop")))
     api.mission._run({"source": "tools", "interactive": False})
     assert captured["auto_approve"] is False and captured["approver"] is not None
+
+
+def test_comparaison_depuis_l_interface(api):
+    run = api.run({"source": "demo"})["run"]                 # une mission de démo enregistrée
+    with pytest.raises(ValueError):
+        api.compare_start({"models": ["openai/gpt-4o"], "run": run})          # hors liste
+    with pytest.raises(ValueError):
+        api.compare_start({"models": ["ollama/qwen2.5:7b"], "run": "../etc"})  # chemin refusé
+    api.compare_start({"models": ["ollama/qwen2.5:7b", "gemini/gemini-flash-latest"], "run": run, "limit": 3})
+    for _ in range(300):
+        s = api.compare_status()
+        if s["status"] != "running":
+            break
+        time.sleep(0.1)
+    assert s["status"] == "done", s["error"]
+    out = s["result"]
+    assert out["source"]["run"] == run and len(out["inputs"]) == 3
+    assert all(r["answers"] for r in out["results"])          # démo : Gemini accepté (données fictives)
+    assert "| Modèle |" in out["markdown"]
+    listed = api.compare_list()["comparisons"]
+    assert listed[0]["name"] == out["name"]
+    assert api.compare_item(out["name"])["results"][0]["model"] == "ollama/qwen2.5:7b"
+
+
+def test_table_de_demo_videe_apres_inactivite(api, monkeypatch):
+    from inova.web import api as api_mod
+    first = api.passerelle()
+    assert first.vault.path is None                          # en mémoire : rien sur le disque
+    assert api.passerelle() is first                         # utilisée : conservée
+    api._passerelle_used -= api_mod.DEMO_IDLE_S + 1
+    assert api.passerelle() is not first and api.demo_vault_resets == 1

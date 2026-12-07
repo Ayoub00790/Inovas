@@ -1,0 +1,23 @@
+# Réglages propres à TA machine. Copie ce fichier en config/settings.local.yaml :
+#   copy config\settings.local.example.yaml config\settings.local.yaml      (Windows)
+# Ce qui est écrit ici remplace la valeur de settings.yaml ; le reste de settings.yaml s'applique.
+# Le fichier settings.local.yaml n'est pas versionné : « git pull » ne touche plus à tes réglages.
+
+llm:
+  local_mode: "live"                      # Ollama réel
+  cloud_mode: "live"                      # API réelle (clé dans .env)
+  local_model: "ollama/qwen2.5:3b"        # un modèle que tu as installé (ollama list)
+
+# Liste de la comparaison (remplace toute la liste de settings.yaml)
+compare_models:
+  - "ollama/qwen2.5:3b"
+  - "ollama/gemma3:4b"
+  - "ollama/mistral:7b"
+  - "gemini/gemini-flash-latest"
+  - "gemini/gemini-flash-lite-latest"
+  - "anthropic/claude-haiku-5-5"
+
+# Outils réels (nmap, nuclei, katana) sur le LABORATOIRE uniquement (127.0.0.1, docker compose up).
+# Enlever le # des deux lignes ci-dessous pour lancer les vrais scans au lieu de les afficher.
+# tools:
+#   dry_run: false

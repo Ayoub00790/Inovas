@@ -1,5 +1,5 @@
 # ============================================================
-# Laboratoire INOVA : applications VOLONTAIREMENT vulnérables
+# Laboratoire SafePent IA : applications VOLONTAIREMENT vulnérables
 # (images et configurations issues de Vulhub, licence MIT : voir LICENSE.vulhub)
 #
 # Toutes les applications écoutent UNIQUEMENT sur 127.0.0.1 : elles ne sont pas

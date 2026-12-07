@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 from ..core.audit import AuditLog
+from ..guardrails.stop import MissionStopped
 from ..guardrails.scope import ScopeGuard
 
 # Gabarits de commandes (non destructives)
@@ -22,7 +23,7 @@ TEMPLATES = {
     "nmap":          lambda t, out, _: ["nmap", "-sV", "-T3", "--top-ports", "1000", "-oX", out, t],
     "whatweb":       lambda t, out, _: ["whatweb", "--log-json", out, t],
     # -ni : pas d'Interactsh. Sinon nuclei fait appeler par la cible un serveur PUBLIC
-    #       (oast.live…) : un tiers apprendrait quelles cibles sont testées. Contraire à INOVA.
+    #       (oast.live…) : un tiers apprendrait quelles cibles sont testées. Contraire à SafePent IA.
     # -duc : pas de vérification de mise à jour pendant la mission.
     "nuclei":        lambda t, out, sev: ["nuclei", "-u", t, "-severity", sev or "medium,high,critical",
                                           "-ni", "-duc", "-jsonl", "-o", out],
@@ -63,8 +64,31 @@ class ToolRunner:
         self.audit = audit
         self.evidence = run_dir / "evidence"
         self.evidence.mkdir(parents=True, exist_ok=True)
+        self.stop_event = None          # bouton d'arrêt de l'interface (threading.Event)
+
+    def _stopped(self) -> bool:
+        return self.stop_event is not None and self.stop_event.is_set()
+
+    def _execute(self, cmd: list[str], timeout: float) -> tuple[int | str, str]:
+        """Lance l'outil ; le tue si le délai est dépassé ou si l'arrêt est demandé."""
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, encoding="utf-8", errors="replace")
+        deadline = time.time() + timeout
+        while True:
+            try:
+                out, err = proc.communicate(timeout=0.5)
+                return proc.returncode, (out or "") + (err or "")
+            except subprocess.TimeoutExpired:
+                reason = ("arrêt demandé" if self._stopped()
+                          else "délai dépassé" if time.time() > deadline else None)
+                if reason:
+                    proc.kill()
+                    out, err = proc.communicate()
+                    return reason, (out or "") + (err or "") + f"\n[{reason} : outil interrompu]"
 
     def run(self, template: str, target: str | list[str], extra: str = "") -> Path | None:
+        if self._stopped():
+            raise MissionStopped("arrêt demandé par le pentesteur")
         tool = TOOL_OF.get(template, template)
         if tool not in self.allowlist:
             raise PermissionError(f"Outil non autorisé : {tool}")
@@ -94,13 +118,7 @@ class ToolRunner:
             return None
         if shutil.which(tool) is None:
             raise FileNotFoundError(f"{tool} n'est pas installé")
-        try:
-            proc = subprocess.run(cmd, timeout=self.nuclei_timeout if tool == "nuclei" else self.timeout,
-                                  check=False, capture_output=True,
-                                  text=True, encoding="utf-8", errors="replace")
-            code, log = proc.returncode, (proc.stdout or "") + (proc.stderr or "")
-        except subprocess.TimeoutExpired as exc:
-            code, log = "délai dépassé", f"{exc}"
+        code, log = self._execute(cmd, self.nuclei_timeout if tool == "nuclei" else self.timeout)
         # journal complet de l'outil, rangé avec les preuves (diagnostic)
         out.with_suffix(".log").write_text(" ".join(cmd) + "\n\n" + log, encoding="utf-8")
         produced = out.exists() and out.stat().st_size > 0
@@ -108,4 +126,6 @@ class ToolRunner:
         if code != 0:
             last = next((l for l in reversed(log.strip().splitlines()) if l.strip()), "")
             print(f"  ⚠ {template} a échoué (code {code}) : {last[:200]}")
+        if code == "arrêt demandé":
+            raise MissionStopped(f"arrêt demandé pendant {template}")
         return out if produced else None

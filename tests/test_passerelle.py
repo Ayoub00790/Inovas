@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Tests de NON-FUITE : la propriété centrale d'INOVA."""
+"""Tests de NON-FUITE : la propriété centrale de SafePent IA."""
 import pytest
 
 from inova.core.models import SafePrompt
@@ -128,3 +128,38 @@ def test_valeur_masquee_partout_et_chemins_non_pris_pour_des_noms(passerelle):
     t = "Karim Bennani a validé. Contact : Karim Bennani (RSSI)."
     _, r2 = passerelle.to_safe_prompt(t)
     assert "Bennani" not in r2.masked_text                     # les deux occurrences sont masquées
+
+
+# ---------------------------------------------------------------- itération 3 : cas difficiles
+def test_nom_de_machine_windows_sans_domaine(passerelle):
+    out = passerelle.mask("Computer name: SRV-PAIE-01 ; contrôleur DC01 ; poste WKS-FIN-023").masked_text
+    assert "SRV-PAIE-01" not in out and "DC01" not in out and "WKS-FIN-023" not in out
+
+
+def test_identifiants_base64_masques(passerelle):
+    out = passerelle.mask("Identifiants encodés retrouvés : YWRtaW46U2luaXN0cmVzMjAyNg==").masked_text
+    assert "YWRtaW46U2luaXN0cmVzMjAyNg" not in out and "[SECRET_" in out
+
+
+def test_ip_hexadecimale_privee_masquee(passerelle):
+    out = passerelle.mask("Adresse IP notée en hexadécimal : 0x0A0A0014").masked_text
+    assert "0x0A0A0014" not in out
+
+
+def test_pas_de_sur_masquage_des_elements_techniques(passerelle):
+    """Les nouveaux détecteurs ne doivent pas cacher ce dont l'IA a besoin."""
+    text = ("PHP-CGI CVE-2024-4577 sur Apache 2.4.49, template exposed-git-config, "
+            "trace 0x7ffe1234 et 0xdeadbeef, hash 5f4dcc3b5aa765d61d8327deb882cf99 conservé en jeton, "
+            "constat F-001, X-Frame-Options absent, SQL-INJECTION")
+    out = passerelle.mask(text).masked_text
+    for keep in ("PHP-CGI", "CVE-2024-4577", "2.4.49", "exposed-git-config", "0xdeadbeef", "F-001",
+                 "X-Frame-Options", "SQL-INJECTION"):
+        assert keep in out, keep
+
+
+def test_inventaire_des_hotes_du_perimetre_masque(settings, scope):
+    from inova.gateway.passerelle import Passerelle
+    from inova.gateway.vault import Vault
+    sc = {**scope, "targets": {**scope["targets"], "hostnames": ["PAIEPROD"]}}
+    out = Passerelle(settings, sc, Vault(None, "T"), "fr").mask("Export nocturne sur PAIEPROD terminé").masked_text
+    assert "PAIEPROD" not in out

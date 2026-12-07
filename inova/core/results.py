@@ -27,6 +27,11 @@ def _read_jsonl(path: Path) -> list:
 SEVERITIES = ("critical", "high", "medium", "low", "info")
 
 
+def _targets_local(scope: dict) -> bool:
+    from ..llm.catalog import targets_are_local
+    return targets_are_local(scope)
+
+
 def _severity(findings: list[dict]) -> dict:
     return {s: sum(f.get("severity") == s for f in findings) for s in SEVERITIES}
 
@@ -53,6 +58,9 @@ def save_mission(ctx) -> dict:
                    "elapsed_s": round(ctx.budget.elapsed(), 1),
                    "max_cloud_calls": ctx.budget.max_cloud_calls, "max_tokens": ctx.budget.max_tokens},
         "outbox_check": ctx.outbox_check,
+        "vault": ctx.vault_info,
+        "stopped": ctx.stopped or None,
+        "mandate": ctx.mandate or None,
         "spacy_models": getattr(ctx.passerelle, "models", None),
     }
     summary = {
@@ -60,6 +68,9 @@ def save_mission(ctx) -> dict:
         "client": mission["client"],
         "type": pentest.get("type"), "classification": pentest.get("data_classification"),
         "route": d.route.value, "complexity": d.complexity, "sensitivity": d.sensitivity,
+        "local_model": ctx.llm.local_model, "cloud_model": ctx.llm.cloud_model,   # pour comparer les missions
+        "stopped": bool(ctx.stopped),
+        "lab": _targets_local(ctx.scope),          # cibles sur la machine : jamais purgée automatiquement
         "findings": len(ctx.findings),
         "severity": _severity([asdict(f) for f in ctx.findings]),
         "act": sum(f.decision == "ACT" for f in ctx.findings),
@@ -74,11 +85,22 @@ def save_mission(ctx) -> dict:
         "cost_usd": usage["cloud"]["cost_usd"],
         "duration_s": mission["budget"]["elapsed_s"],
         "outbox_leaks": len(ctx.outbox_check.get("leaks", [])) if ctx.outbox_check else 0,
+        # dénominateurs des compteurs du tableau de bord
+        "distinct_values": ctx.vault_info.get("entries"),          # valeurs sensibles distinctes masquées
+        "outbox_checked": ctx.outbox_check.get("checked_values") if ctx.outbox_check else None,
+        # détail des valeurs retrouvées : type, source, phase et 3 premiers caractères, jamais la valeur
+        "outbox_leak_details": leak_details(ctx.outbox_check),
     }
     key = key_from_settings(ctx.settings)[0] if ctx.settings.get("security", {}).get("encrypt_missions", True) else None
     write_json(ctx.run_dir / "mission.json", mission, key)
     write_json(ctx.run_dir / "summary.json", summary, key)
     return summary
+
+
+def leak_details(outbox_check: dict | None) -> list[dict]:
+    """Ce que l'interface peut montrer d'une valeur retrouvée : jamais la valeur entière."""
+    return [{"phase": l.get("phase"), "type": l.get("type"), "source": l.get("source", ""),
+             "apercu": l.get("apercu", "")} for l in (outbox_check or {}).get("leaks", [])]
 
 
 def load_mission(run_dir: Path, key: bytes | None = None) -> dict:
@@ -89,6 +111,10 @@ def load_mission(run_dir: Path, key: bytes | None = None) -> dict:
     data["outbox"] = _read_jsonl(run_dir / "cloud_outbox.jsonl")
     report = run_dir / "rapport.md"
     data["report"] = report.read_text(encoding="utf-8") if report.exists() else ""
+    try:
+        data["summary"] = read_json(run_dir / "summary.json", key) if json_exists(run_dir / "summary.json") else {}
+    except (OSError, ValueError, RuntimeError):
+        data["summary"] = {}
     return data
 
 
@@ -101,13 +127,49 @@ def list_missions(runs_root: Path, key: bytes | None = None) -> list[dict]:
                 continue
             try:
                 summ = read_json(f, key)
-                if "severity" not in summ:        # missions enregistrées avant l'ajout du champ
+                # missions enregistrées avant l'ajout de ces champs : on les retrouve dans mission.json
+                if "severity" not in summ or (summ.get("outbox_leaks") and "outbox_leak_details" not in summ) \
+                        or "outbox_checked" not in summ:
                     mission = read_json(f.parent / "mission.json", key)
-                    summ["severity"] = _severity(mission.get("findings", []))
+                    summ.setdefault("severity", _severity(mission.get("findings", [])))
+                    oc = mission.get("outbox_check") or {}
+                    summ.setdefault("outbox_checked", oc.get("checked_values"))
+                    summ.setdefault("outbox_leak_details", leak_details(oc))
                 out.append(summ)
             except (OSError, ValueError, RuntimeError):
                 continue
     return sorted(out, key=lambda s: s.get("started_at", ""), reverse=True)
+
+
+def purge_missions(runs_root: Path, retention_days: float, key: bytes | None = None,
+                   keep: str | None = None) -> list[str]:
+    """Conservation limitée (security.mission_retention_days) : efface les missions RÉELLES
+    plus anciennes que N jours. Jamais : la démonstration, le laboratoire, une mission dont la
+    nature est inconnue (enregistrée avant ce réglage), ni la mission en cours (keep)."""
+    import datetime as dt
+    import shutil
+    from ..gateway.vault import _wipe
+    if retention_days <= 0:
+        return []
+    limit = dt.datetime.now() - dt.timedelta(days=retention_days)
+    purged = []
+    for summ in list_missions(runs_root, key):
+        name = summ.get("run")
+        if not name or name == keep or summ.get("demo") is not False or summ.get("lab") is not False:
+            continue
+        try:
+            started = dt.datetime.fromisoformat(str(summ.get("started_at")))
+        except ValueError:
+            continue
+        if started >= limit or not RUN_NAME.match(name):
+            continue
+        d = runs_root / name
+        for f in sorted(d.rglob("*"), reverse=True):     # contenu écrasé avant suppression
+            if f.is_file():
+                _wipe(f)
+        shutil.rmtree(d, ignore_errors=True)
+        purged.append(name)
+    return purged
 
 
 def resolve_run(runs_root: Path, name: str) -> Path:

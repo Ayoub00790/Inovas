@@ -40,7 +40,7 @@ def complexity_score(p: PentestProfile) -> tuple[float, list[str]]:
     if p.nb_targets > 1:
         bonus = min(0.15, 0.03 * (p.nb_targets - 1))
         s += bonus; why.append(f"{p.nb_targets} cibles +{bonus:.2f}")
-    return min(s, 1.0), why
+    return min(s, 1.0), [w.replace(".", ",") for w in why]
 
 
 def sensitivity_score(p: PentestProfile) -> tuple[float, list[str]]:
@@ -51,7 +51,7 @@ def sensitivity_score(p: PentestProfile) -> tuple[float, list[str]]:
         s += bonus; why.append(f"secteur {p.sector} +{bonus:.2f}")
     if p.sensitive_terms:
         s += 0.05; why.append("termes sensibles déclarés +0.05")
-    return min(s, 1.0), why
+    return min(s, 1.0), [w.replace(".", ",") for w in why]
 
 
 class Aiguilleur:

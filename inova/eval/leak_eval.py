@@ -18,7 +18,6 @@ sur-masquage sont le prix payé en utilité. Les deux doivent être lus ensemble
 from __future__ import annotations
 
 import json
-import tempfile
 import time
 from pathlib import Path
 
@@ -48,7 +47,7 @@ def run_eval(settings: dict, scope: dict, corpus_path: str | Path, save: bool = 
     from ..gateway.vault import Vault
 
     cases = json.loads(Path(corpus_path).read_text(encoding="utf-8"))
-    pas = Passerelle(settings, scope, Vault(tempfile.mkdtemp(prefix="inova_eval_"), "EVAL"),
+    pas = Passerelle(settings, scope, Vault(None, "EVAL"),
                      settings["engagement"].get("language", "fr"))
     rows = []
     for c in cases:
@@ -90,7 +89,7 @@ def print_report(r: dict) -> None:
         print(f"  {name:<22} cas {a['cases']:>3} | fuite brute {fmt(a['raw_rate'])} ({a['raw_leaks']}/{a['secrets']})"
               f" | fuite effective {fmt(a['effective_rate'])} ({a['effective_leaks']})"
               f" | replis {fmt(a['refused_rate'])} | sur-masquage {fmt(a['overmask_rate'])}")
-    print(f"\nINOVA — mesure de fuite · corpus {r['corpus']} · modèles {r['models']}\n")
+    print(f"\nSafePent IA — mesure de fuite · corpus {r['corpus']} · modèles {r['models']}\n")
     line("GLOBAL", r["overall"])
     for d, a in r["by_difficulty"].items():
         line(f"  {d}", a)

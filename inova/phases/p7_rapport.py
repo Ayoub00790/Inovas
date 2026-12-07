@@ -70,22 +70,30 @@ def latest_leak_eval(settings: dict) -> dict | None:
     return None
 
 
+def score01(v: float) -> str:
+    """Score de l'aiguilleur sur son échelle réelle : « 0,98 / 1 »."""
+    return f"{v:.2f}".replace(".", ",") + " / 1"
+
+
 def routing_section(d, thresholds: dict) -> list[str]:
     """Section 3 : les deux scores de l'aiguilleur, leurs seuils et la matrice de décision."""
     c_thr, s_thr = thresholds["complexity"], thresholds["sensitivity"]
     heavy, sensitive = d.complexity >= c_thr, d.sensitivity >= s_thr
     mark = lambda route: f"**{route}** ◀" if d.route.value == route else route   # noqa: E731
     return [
+        "Les deux scores vont de 0 à 1 ; ils sont calculés par des règles fixes sur le profil de la "
+        "mission (détail ci-dessous), donc reproductibles.", "",
         "| Critère | Score | Seuil | Lecture |", "|---|---|---|---|",
-        f"| Complexité (le modèle local suffit-il ?) | {d.complexity:.2f} | {c_thr:.2f} | "
+        f"| Complexité (le modèle local suffit-il ?) | {score01(d.complexity)} | {score01(c_thr)} | "
         f"{'au-dessus : pentest lourd, un grand modèle est utile' if heavy else 'en dessous : pentest simple, le modèle local suffit'} |",
-        f"| Sensibilité (les données peuvent-elles sortir masquées ?) | {d.sensitivity:.2f} | {s_thr:.2f} | "
+        f"| Sensibilité (les données peuvent-elles sortir masquées ?) | {score01(d.sensitivity)} | {score01(s_thr)} | "
         f"{'au-dessus : rien ne doit sortir' if sensitive else 'en dessous : sortie autorisée après masquage'} |",
         "", "Matrice de décision :", "",
         "| | Sensibilité < seuil | Sensibilité ≥ seuil |", "|---|---|---|",
         f"| Complexité < seuil | {mark('LOCAL') if not sensitive else 'LOCAL'} | {mark('LOCAL') if sensitive else 'LOCAL'} |",
         f"| Complexité ≥ seuil | {mark('CLOUD')} (via la passerelle) | {mark('LOCAL_RESTRICTED')} |",
-        "", f"Route retenue : **{d.route.value}**. Détail du calcul :",
+        "", f"Route retenue : **{d.route.value}**. Ces scores ne comparent pas des pentests : ils décident "
+            "où l'IA a le droit de raisonner. Détail du calcul :",
         *[f"- {r}" for r in d.reasons],
     ]
 
@@ -134,6 +142,18 @@ def ssvc_section(findings) -> list[str]:
                  f"{SSVC_FR[s['automatable']]} | {SSVC_FR[s['technical_impact']]} | "
                  f"{SSVC_FR[s['mission_well_being']]} | {s['decision']} |")
     return L
+
+
+def _vault_line(ctx: Context) -> list[str]:
+    """Sort de la table de correspondance (jeton -> vraie valeur) de cette mission."""
+    vi = ctx.vault_info
+    if not vi:
+        return ["", "Table de correspondance : aucune (rien n'est parti au cloud)."]
+    days = vi["retention_days"]
+    fate = ("**détruite à la fin de la mission** (fichier écrasé puis supprimé)" if days <= 0
+            else f"**conservée chiffrée {days:g} jour(s)**, puis purgée automatiquement")
+    return ["", f"Table de correspondance : propre à cette mission, chiffrée sur le poste (Fernet), {fate}. "
+                "Réglage : `gateway.vault_retention_days`."]
 
 
 def _fmt_cost(v, calls: int = 1) -> str:
@@ -203,6 +223,7 @@ def run(ctx: Context) -> None:
          f"replis locaux (fail-closed) : {count('fail_closed')} · cloud indisponible (repli local) : "
          f"{count('cloud_indisponible')}. Contrôle de l'outbox : "
          f"**{'aucune valeur sensible sortie' if oc['ok'] else str(len(oc['leaks'])) + ' fuite(s) détectée(s)'}**.",
+         *_vault_line(ctx),
          "", "## 4. Sécurité de la mission",
          f"- Instructions piégées venues de la cible, neutralisées : {injections}",
          f"- Actions proposées par l'IA et signalées (jamais exécutées) : {count('action_signalee')}",

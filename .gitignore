@@ -2,6 +2,8 @@
 .inova_vault/
 runs/
 config/scope.yaml
+# lettres de mission signées (documents du client), jamais versionnées
+config/mandats/
 __pycache__/
 *.pyc
 .venv/
@@ -9,3 +11,6 @@ __pycache__/
 
 # secrets du laboratoire (contrôle de l'outbox), jamais versionnés
 config/secrets_labo.txt
+
+# Réglages propres à une machine (mode live, modèles installés) : jamais versionnés
+config/settings.local.yaml

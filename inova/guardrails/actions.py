@@ -4,7 +4,7 @@
 C'est la deuxième moitié de la problématique (« ... et les actions qu'ils
 peuvent proposer »). Principe :
 
-  - Le texte de l'IA est un CONSEIL, jamais une commande. INOVA n'exécute
+  - Le texte de l'IA est un CONSEIL, jamais une commande. SafePent IA n'exécute
     aucune action tirée de ce texte.
   - Les seules actions exécutables sont celles de ALLOWED_ACTIONS, construites
     par le code à partir des résultats des outils (jamais par l'IA), et

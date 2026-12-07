@@ -78,7 +78,7 @@ def health(url: str, timeout: float = 5.0) -> str:
     import urllib.request
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # 127.0.0.1 : pas de proxy
     try:
-        with opener.open(urllib.request.Request(url, headers={"User-Agent": "INOVA"}), timeout=timeout) as r:
+        with opener.open(urllib.request.Request(url, headers={"User-Agent": "SafePent-IA"}), timeout=timeout) as r:
             status, body = r.status, r.read(20000).decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         status, body = e.code, ""
@@ -153,7 +153,7 @@ def run(ctx: Context) -> None:
         # 2) services non web vus par nmap (bases de données, SSH, SMB…)
         if tools.get("network_scan", True):
             web_ports = {urlparse(u).port or (443 if urlparse(u).scheme == "https" else 80) for u in urls}
-            # jamais les outils de la machine elle-même : interface INOVA (8000), Ollama (11434)
+            # jamais les outils de la machine elle-même : interface SafePent IA (8000), Ollama (11434)
             skip = web_ports | {int(p) for p in tools.get("network_exclude_ports", [8000, 11434])}
             net = sorted({f"{s.address or s.host}:{s.port}" for s in ctx.services
                           if s.port not in skip and ctx.guard.is_in_scope(f"{s.address or s.host}:{s.port}")})

@@ -61,6 +61,7 @@ class LLMClient:
         p = settings.get("pricing", {})
         self.price_in = float(p.get("cloud_input_per_million", 0) or 0)
         self.price_out = float(p.get("cloud_output_per_million", 0) or 0)
+        self.free = bool(p.get("free"))                      # niveau gratuit : coût 0 $, pas « non renseigné »
         self.usage_log = usage_log
         self.budget = budget
         self.calls: list[dict] = []
@@ -82,6 +83,20 @@ class LLMClient:
                           self.cloud_api_base, phase, self._mock_cloud, self.cloud_temperature)
 
     # ------------------------------------------------------------------
+    TRANSIENT = ("RateLimitError", "ServiceUnavailableError", "InternalServerError",
+                 "APIConnectionError", "Timeout")
+
+    def _completion_with_retries(self, litellm, kwargs):
+        """Appel LiteLLM, avec self.retries nouveaux essais (2 s, 4 s…) sur erreur passagère."""
+        for attempt in range(self.retries + 1):
+            try:
+                return litellm.completion(**kwargs)
+            except Exception as exc:
+                transient = {c.__name__ for c in type(exc).__mro__} & set(self.TRANSIENT)
+                if not transient or attempt >= self.retries:
+                    raise
+                time.sleep(2 * (attempt + 1))
+
     @staticmethod
     def _tokens(resp) -> tuple[int, int]:
         u = getattr(resp, "usage", None)
@@ -98,17 +113,19 @@ class LLMClient:
             # Certains modèles imposent leurs paramètres (ex. Claude Haiku 5.5 : temperature=1
             # uniquement). Un paramètre refusé est alors ignoré au lieu de faire échouer l'appel.
             litellm.drop_params = True
+            litellm.suppress_debug_info = True     # pas de « Give Feedback / Get Help » à chaque erreur
             kwargs = {"model": model, "api_base": api_base, "timeout": self.timeout,
                       "messages": [{"role": "system", "content": system},
                                    {"role": "user", "content": user}]}
-            if temperature is not None:
+            # Gemini 3+ : temperature dépréciée (avertissement LiteLLM) -> réglage du fournisseur.
+            if temperature is not None and not model.startswith("gemini/"):
                 kwargs["temperature"] = float(temperature)
             if self.max_tokens:
                 kwargs["max_tokens"] = int(self.max_tokens)
-            if self.retries:
-                kwargs["num_retries"] = self.retries
             t0 = time.perf_counter()     # on chronomètre l'appel seul, pas le chargement de LiteLLM
-            resp = litellm.completion(**kwargs)
+            # Nouveaux essais gérés ici (et non par num_retries de LiteLLM, qui exige tenacity) :
+            # seulement pour les erreurs passagères (quota, surcharge, réseau).
+            resp = self._completion_with_retries(litellm, kwargs)
             content = resp.choices[0].message.content or ""
             pt, ct = self._tokens(resp)
             # Certains modèles « réfléchissent » avant de répondre et ces tokens comptent dans
@@ -117,7 +134,7 @@ class LLMClient:
             if not content.strip() and kwargs.get("max_tokens") and \
                     getattr(resp.choices[0], "finish_reason", None) == "length":
                 kwargs["max_tokens"] = min(int(kwargs["max_tokens"]) * 3, 12000)
-                resp = litellm.completion(**kwargs)
+                resp = self._completion_with_retries(litellm, kwargs)
                 content = resp.choices[0].message.content or ""
                 pt2, ct2 = self._tokens(resp)
                 pt, ct = pt + pt2, ct + ct2                     # les deux appels sont facturés
@@ -132,7 +149,9 @@ class LLMClient:
             pt, ct, estimated = estimate_tokens(system + user), estimate_tokens(content), True
 
         cost = None
-        if target == "cloud" and (self.price_in or self.price_out):
+        if target == "cloud" and self.free:
+            cost = 0.0
+        elif target == "cloud" and (self.price_in or self.price_out):
             cost = round((pt * self.price_in + ct * self.price_out) / 1_000_000, 6)
         record = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "phase": phase, "target": target,
                   "model": model, "mode": mode, "prompt_tokens": pt, "completion_tokens": ct,

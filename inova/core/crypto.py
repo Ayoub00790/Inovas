@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Protection de la base locale d'INOVA : clé, chiffrement, empreintes.
+"""Protection de la base locale de SafePent IA : clé, chiffrement, empreintes.
 
 Ce qui est protégé, et comment :
 

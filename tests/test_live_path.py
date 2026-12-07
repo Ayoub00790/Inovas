@@ -144,7 +144,7 @@ def test_cloud_trop_lent_repli_local_sans_planter(settings, passerelle, monkeypa
 
 def test_reponse_vide_par_budget_epuise_relancee(settings, passerelle, monkeypatch):
     """Claude Haiku 5.5 a renvoyé 1500 tokens… et un texte vide (budget consommé avant la réponse).
-    INOVA relance une fois avec un budget plus large et compte les deux appels."""
+    SafePent IA relance une fois avec un budget plus large et compte les deux appels."""
     import litellm
     seen = []
 

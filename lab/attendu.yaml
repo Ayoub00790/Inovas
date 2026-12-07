@@ -1,5 +1,5 @@
 # ============================================================
-# Vérité terrain du laboratoire INOVA (docker-compose.yml + Juice Shop)
+# Vérité terrain du laboratoire SafePent IA (docker-compose.yml + Juice Shop)
 # Sert à mesurer la détection : python -m inova.main eval-detection
 #
 # Une règle reconnaît un constat par son port ET par l'un de ces critères :

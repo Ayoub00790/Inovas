@@ -53,7 +53,7 @@ python -m pytest -q
 | `AuthenticationError` / 401 | clé absente ou invalide dans `.env` |
 | `NotFoundError` / modèle inconnu | nom de modèle incorrect dans `cloud_model` |
 | `RateLimitError` / crédit | quota ou crédit épuisé chez le fournisseur |
-| `Timeout` | connexion lente ou API surchargée : INOVA réessaie une fois (`llm.retries`), puis bascule l'analyse en local sans arrêter la mission. Si ça se répète : augmenter `llm.timeout_s` (ex. 240) |
+| `Timeout` | connexion lente ou API surchargée : SafePent IA réessaie une fois (`llm.retries`), puis bascule l'analyse en local sans arrêter la mission. Si ça se répète : augmenter `llm.timeout_s` (ex. 240) |
 | `UnsupportedParamsError … temperature` | le modèle impose sa température (ex. Claude Haiku 5.5) : corrigé depuis le commit « Paramètres imposés » (`git pull`) ; sinon mettre `temperature: 1` |
 
 ---
@@ -88,10 +88,10 @@ et **aucun** fichier `cloud_outbox.jsonl` n'est créé.
 4. `config\settings.yaml` : `tools.dry_run: false`. Facultatif pour le labo :
    `tools.nuclei_severity: "low,medium,high,critical"` (par défaut : medium,high,critical).
    Par défaut, les tests `dos`, `intrusive` et `fuzz` sont exclus (`tools.nuclei_exclude_tags`) :
-   INOVA reste non destructif. Plusieurs cibles sont testées en un seul passage de nuclei.
+   SafePent IA reste non destructif. Plusieurs cibles sont testées en un seul passage de nuclei.
    Pour élargir la détection : `crawl: true` (katana, à ajouter à `allowlist`), `network_scan: true`
    (par défaut), `nuclei_rate_limit: 50`. Mesure : `python -m inova.main eval-detection` (voir lab/README.md).
-   INOVA lance toujours nuclei avec `-ni` : pas d'Interactsh, donc aucune cible ne contacte un
+   SafePent IA lance toujours nuclei avec `-ni` : pas d'Interactsh, donc aucune cible ne contacte un
    serveur public tiers (oast.live…) pendant la mission.
 5. Créer `config\secrets_labo.txt` (ignoré par git) et y lister, une par ligne, les valeurs sensibles
    connues du labo (mots de passe, e-mails de test…). Le contrôle de l'outbox les recherchera.
@@ -111,7 +111,7 @@ et **aucun** fichier `cloud_outbox.jsonl` n'est créé.
    python -m inova.main eval-leaks --corpus tests/fixtures/leak_cases_labo.json
    ```
 2. **Comparer les configurations** dans l'onglet **Historique** : la même mission en « Secret »
-   (tout local) et en « Interne » (INOVA). Relever : vulnérabilités confirmées, enchaînements
+   (tout local) et en « Interne » (SafePent IA). Relever : vulnérabilités confirmées, enchaînements
    trouvés, durée, tokens, coût, fuites dans l'outbox.
 3. La configuration de référence « cloud **sans** masquage » n'existe volontairement pas dans le
    code (le client cloud refuse tout texte non masqué). Si le protocole l'exige, elle doit être

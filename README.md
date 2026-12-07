@@ -1,9 +1,9 @@
-# INOVA — Pentest assisté par IA, confidentialité maîtrisée
+# SafePent IA — Pentest assisté par IA, confidentialité maîtrisée
 
 > Comment bénéficier des capacités des modèles IA pour réaliser des tests d'intrusion,
 > tout en maîtrisant les données auxquelles ils ont accès et les actions qu'ils peuvent proposer ?
 
-INOVA orchestre un pentest web en 7 phases. Dès le départ, un **SLM local (l'aiguilleur)**
+SafePent IA orchestre un pentest web en 7 phases. Dès le départ, un **SLM local (l'aiguilleur)**
 décide du chemin :
 
 | | données peu sensibles | données très sensibles |
@@ -44,7 +44,7 @@ Passage aux vrais modèles et au laboratoire : **[docs/CHECKLIST_REEL.md](docs/C
 | **4 · Mission** | les 7 phases en direct ; **validation humaine Autoriser / Refuser** avant chaque action ; échanges avec l'IA, pièges neutralisés, coût |
 | **5 · Rapport** | rapport, **export PDF** (version direction ou technique), `cloud_outbox.jsonl` et contrôle automatique de fuite, journal d'audit |
 | **6 · Historique** | toutes les missions, comparables ligne à ligne (route, appels cloud, replis, pièges, tokens, fuites) |
-| **7 · Évaluation** | taux de fuite de la passerelle sur un corpus de 56 cas |
+| **7 · Comparaison** | même tâche pour des modèles open source (Ollama) et API (Gemini, Claude) : qualité, tri réel / faux positif, durée, tokens |
 
 L'interface n'écoute que sur `127.0.0.1` (ta machine), refuse les requêtes venant d'un autre site
 et ne charge aucune ressource externe.
@@ -57,10 +57,12 @@ python -m inova.main check                # diagnostic : SLM local, passerelle, 
 python -m inova.main run --demo           # mission complète en console
 python -m inova.main route                # décision de l'aiguilleur
 python -m inova.main mask "texte"         # démonstration de la passerelle
-python -m inova.main eval-leaks           # taux de fuite sur le corpus
+python -m inova.main eval-leaks           # fiabilité du masquage sur le corpus (ligne de commande uniquement)
 python -m inova.main eval-detection       # rappel et précision de la dernière mission (laboratoire)
 python -m inova.main verify               # intégrité d'une mission : journal, preuves, chiffrement
+python -m inova.main outbox               # valeurs sensibles retrouvées dans les envois au cloud
 python -m inova.main compare-models       # même tâche sur des modèles open source et API (Gemini gratuit)
+python -m inova.main compare-models --run derniere   # idem sur les constats de la dernière vraie mission
 python -m pytest -q                       # tests
 ```
 `--scope` est facultatif : `config/scope.yaml` s'il existe, sinon `config/scope.example.yaml`.
@@ -74,6 +76,7 @@ inova/
 ├── README.md · requirements.txt · requirements-live.txt · .env.example · pytest.ini
 ├── config/
 │   ├── settings.yaml            ← modes local/cloud, plafonds, tarifs, seuils, passerelle, outils
+│   ├── settings.local.yaml      ← TES réglages (mode live, modèles installés), hors Git : copier settings.local.example.yaml
 │   └── scope.example.yaml       ← périmètre d'exemple (le tien : scope.yaml, non versionné)
 ├── docs/
 │   ├── CHECKLIST_REEL.md        ← passage aux vrais modèles et au laboratoire
@@ -107,7 +110,7 @@ Chaque mission produit `runs/<mission>/` : `rapport.md`, `audit.jsonl`, `usage.j
 5. **Actions** — le texte de l'IA n'est jamais exécuté ; seule action possible : un re-test ciblé, après **validation humaine** ; les propositions dangereuses ou hors périmètre sont signalées. La validation humaine est **obligatoire avec les outils réels** (la case de l'interface ne se décoche qu'en démo) et **renforcée, jamais automatique**, en route `LOCAL_RESTRICTED`.
 6. **Plafonds** — nombre d'appels cloud, tokens et durée par mission.
 7. **Traçabilité** — `audit.jsonl` (décisions), `usage.jsonl` (coûts), `cloud_outbox.jsonl` (ce qui est sorti) contrôlé automatiquement ; la table de correspondance reste chiffrée et locale.
-8. **Protection de la base** — clé du coffre hors du disque (Gestionnaire d'identification Windows via `keyring`, ou phrase secrète dérivée par scrypt) ; `mission.json` et `summary.json` chiffrés ; journal d'audit chaîné par empreintes SHA-256 ; index des preuves scellé par HMAC-SHA256. Vérification : `python -m inova.main verify`.
+8. **Protection de la base** — un coffre par mission, détruit après le rapport (ou conservé N jours : `security.vault_retention_days`) ; clé du coffre hors du disque (Gestionnaire d'identification Windows via `keyring`, ou phrase secrète dérivée par scrypt) ; `mission.json` et `summary.json` chiffrés ; journal d'audit chaîné par empreintes SHA-256 ; index des preuves scellé par HMAC-SHA256. Vérification : `python -m inova.main verify`.
 9. **Priorisation** — arbre SSVC officiel de la CISA (36 feuilles) : exploitation (catalogue KEV, EPSS), automatisable, impact technique, mission et bien-être ; chaque valeur est justifiée dans le rapport.
 
 ## Résultat de la mesure de fuite (corpus de 56 cas)
@@ -116,6 +119,9 @@ Chaque mission produit `runs/<mission>/` : `rapport.md`, `audit.jsonl`, `usage.j
 |---|---|---|---|
 | `fr_core_news_md` | **0,0 %** (0/67) | 29,4 % (5/17) | 0,0 % |
 | `fr_core_news_sm` | 3,0 % (2/67) | 29,4 % (5/17) | 0,0 % |
+| `fr_core_news_lg` | 0,0 % (0/67) | 35,3 % (6/17) | 0,0 % |
+
+`md` est retenu : `lg`, 14 fois plus lourd, ne fait pas mieux (une valeur difficile de plus lui échappe).
 
 Méthode, itérations et limites (à lire avant de citer ces chiffres) : [docs/EVALUATION.md](docs/EVALUATION.md).
 

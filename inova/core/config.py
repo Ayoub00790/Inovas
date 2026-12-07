@@ -22,8 +22,25 @@ _DOMAIN = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+
 
 
 def load_yaml(path: str | Path) -> dict:
+    """Lit un YAML. Pour settings.yaml, applique par-dessus config/settings.local.yaml s'il existe :
+    les réglages propres à une machine (mode live, modèles installés) y restent, hors de Git,
+    et un « git pull » ne crée plus de conflit sur settings.yaml."""
+    path = Path(path)
     with open(path, encoding="utf-8") as f:
-        return yaml.safe_load(f) or {}
+        data = yaml.safe_load(f) or {}
+    local = path.with_name("settings.local.yaml")
+    if path.name == "settings.yaml" and local.exists():
+        with open(local, encoding="utf-8-sig") as f:
+            data = _merge(data, yaml.safe_load(f) or {})
+    return data
+
+
+def _merge(base: dict, over: dict) -> dict:
+    """Fusion récursive : les dictionnaires sont fusionnés, toute autre valeur (listes comprises) remplacée."""
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
 
 
 def load_dotenv(root: Path = ROOT) -> list[str]:
@@ -35,7 +52,7 @@ def load_dotenv(root: Path = ROOT) -> list[str]:
     loaded = []
     if not path.exists():
         return loaded
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -78,6 +95,11 @@ def validate_scope(scope: dict) -> list[str]:
             errors.append("Mandat : la date de fin précède la date de début.")
     except ValueError:
         errors.append("Mandat : dates attendues au format AAAA-MM-JJ.")
+    letter = str(auth.get("letter_file") or "")
+    if letter and (not re.fullmatch(r"[A-Za-z0-9_.-]+\.pdf", letter) or ".." in letter):
+        errors.append("Mandat : nom de lettre invalide (fichier PDF de config/mandats/ attendu).")
+    if auth.get("letter_sha256") and not re.fullmatch(r"[0-9a-f]{64}", str(auth["letter_sha256"])):
+        errors.append("Mandat : empreinte SHA-256 invalide.")
 
     p = scope.get("pentest", {}) or {}
     if p.get("type") not in PENTEST_TYPES:

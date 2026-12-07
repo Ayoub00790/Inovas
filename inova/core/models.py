@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Structures de données partagées par tous les modules d'INOVA."""
+"""Structures de données partagées par tous les modules de SafePent IA."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
