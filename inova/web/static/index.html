@@ -57,7 +57,7 @@ code{font-family:var(--mono);font-size:.88em}
 
 main{padding:40px 44px 70px;max-width:1300px;width:100%}
 section[hidden]{display:none}
-h2.sec{font-family:var(--serif);font-weight:600;font-size:34px;line-height:1.12;letter-spacing:-.012em;color:var(--axa);margin:0 0 10px}
+h2.sec{font-family:var(--serif);font-weight:600;font-size:34px;line-height:1.12;letter-spacing:-.012em;color:var(--axa);margin:0 0 26px}
 .intro{margin:0 0 28px;color:var(--muted);max-width:74ch;font-size:16.5px}
 .intro b{color:var(--ink);font-weight:600}
 footer{padding:0 44px 30px;color:var(--faint);font-size:13px;max-width:1300px}
@@ -374,13 +374,11 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
 <!-- =============================== TABLEAU DE BORD =============================== -->
 <section id="tab-tableau">
   <h2 class="sec">Ce qui est sorti de ta machine</h2>
-  <p class="intro">Toutes les missions enregistrées, vues depuis la frontière entre ta machine et le cloud : ce qui a été raisonné en local, ce qui est parti masqué, et ce que le contrôle de l'outbox a trouvé en clair.</p>
   <div id="d-out"><div class="placeholder">Chargement…</div></div>
 </section>
 <!-- =============================== 1. PÉRIMÈTRE =============================== -->
 <section id="tab-perimetre">
   <h2 class="sec">Périmètre de la mission</h2>
-  <p class="intro">Aucun test n'est lancé hors de ce périmètre ni hors des dates du mandat. Les domaines, le nom du client et les termes sensibles déclarés ici sont <b>masqués d'office</b> par la passerelle. Le périmètre est enregistré localement dans <code>config/scope.yaml</code>.</p>
   <div class="grid g-2e">
     <fieldset><legend>Mandat</legend>
       <label class="f" for="s-client">Client</label><input type="text" id="s-client">
@@ -442,7 +440,6 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
 <!-- =============================== 2. AIGUILLAGE =============================== -->
 <section id="tab-aiguillage" hidden>
   <h2 class="sec">Aiguillage : local ou cloud ?</h2>
-  <p class="intro">Le <b>SLM local</b> évalue la <b>complexité</b> du pentest (le modèle local en est-il capable ?) et la <b>sensibilité</b> des données (peut-on les faire sortir, même masquées ?). Modifie le profil : la décision se met à jour.</p>
   <div class="grid g-2">
     <div class="card">
       <h3>Profil du pentest</h3>
@@ -476,7 +473,6 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
 <!-- =============================== 3. PASSERELLE =============================== -->
 <section id="tab-passerelle" hidden>
   <h2 class="sec">Passerelle : ce que voit le cloud</h2>
-  <p class="intro">Colle un constat de pentest. <b>Presidio</b> détecte les données sensibles, les remplace par des jetons, puis vérifie qu'il ne reste rien. Si c'est sûr, le texte masqué part au LLM externe ; sa réponse revient en jetons et les vraies valeurs sont <b>réinjectées sur ta machine</b>. Au moindre doute : <b>repli local</b>.</p>
   <div class="card">
     <div class="row" style="justify-content:space-between">
       <h3 style="margin:0">Texte à traiter</h3>
@@ -495,7 +491,6 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
 <!-- =============================== 4. MISSION =============================== -->
 <section id="tab-mission" hidden>
   <h2 class="sec">Mission</h2>
-  <p class="intro">La mission s'exécute sur ta machine. En mode <b>validation humaine</b>, elle s'arrête avant chaque action active et attend ta décision. La source <b>Démo</b> utilise des sorties nmap / nuclei d'un laboratoire fictif ; <b>Outils réels</b> lance nmap et nuclei sur le périmètre (si <code>tools.dry_run: false</code>).</p>
   <div class="card">
     <div class="launch">
       <div><label class="f" for="x-source" style="margin-top:0">Source des données</label>
@@ -525,21 +520,18 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
 <!-- =============================== 5. RAPPORT =============================== -->
 <section id="tab-rapport" hidden>
   <h2 class="sec">Rapport et preuves de confidentialité</h2>
-  <p class="intro">Le rapport est généré <b>en local</b>, avec les vraies valeurs. Exporte-le en PDF en version <b>direction</b> (synthèse, priorités, confidentialité, coût) ou <b>technique</b> (complète). À droite : <b>cloud_outbox.jsonl</b>, la copie exacte de tout ce qui a quitté la machine, et le journal d'audit.</p>
   <div id="rp-out"><div class="placeholder">Lance une mission (onglet <b>4</b>) ou ouvre-en une dans l'<b>historique</b>.</div></div>
 </section>
 
 <!-- =============================== 6. HISTORIQUE =============================== -->
 <section id="tab-historique" hidden>
   <h2 class="sec">Historique des missions</h2>
-  <p class="intro">Chaque mission est conservée localement dans <code>runs/</code>. Compare-les ligne à ligne : c'est le protocole de validation du mémoire (tout-local, SafePent IA, cloud). <b>Ouvrir</b> recharge une mission dans les onglets Mission et Rapport.</p>
   <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h3 style="margin:0">Missions</h3><button class="btn ghost sm" id="h-refresh">Rafraîchir</button></div><div id="h-out" class="tw"></div></div>
 </section>
 
 <!-- =============================== 8. COMPARAISON DES MODÈLES =============================== -->
 <section id="tab-comparaison" hidden>
   <h2 class="sec">Comparaison des modèles</h2>
-  <p class="intro">Les outils ne tournent <b>qu'une fois</b> : chaque modèle analyse <b>les mêmes constats</b> d'une mission (tâche de la phase 5 : exploitabilité, enchaînements, impact, vérification, correctif), avec le <b>même texte masqué</b> par la passerelle. Sur le laboratoire Docker, la vérité terrain (<code>lab/attendu.yaml</code>) note en plus le <b>tri</b> : le modèle doute-t-il d'un faux positif connu ? Les modèles gratuits (Gemini) ne sont acceptés que sur le laboratoire ou en démo.</p>
   <div class="card">
     <div class="grid g-2e">
       <div>
