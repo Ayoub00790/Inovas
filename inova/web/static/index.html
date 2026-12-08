@@ -391,8 +391,6 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
       <label class="f" for="s-letter">Lettre de mission signée (PDF)</label>
       <input type="file" id="s-letter" accept="application/pdf,.pdf">
       <div id="s-letter-st"></div>
-      <p class="hint">Rangée dans <span class="mono">config/mandats/</span> (jamais versionnée). Son empreinte SHA-256 est vérifiée
-        à chaque mission et inscrite au journal d'audit. Non exigée en démo ni au laboratoire (cibles 127.0.0.1 / localhost).</p>
     </fieldset>
     <fieldset><legend>Pentest</legend>
       <div class="grid g-2e" style="gap:12px">
@@ -420,9 +418,7 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
     </fieldset>
     <fieldset><legend>Confidentialité et impact</legend>
       <label class="f" for="s-terms">Termes sensibles du client (un par ligne)</label><textarea class="sm" id="s-terms"></textarea>
-      <div class="hint">Noms d'applications, de bases, de projets internes… toujours masqués.</div>
       <label class="f" for="s-crit">Criticité des actifs (« hôte: basse | moyenne | haute »)</label><textarea class="sm" id="s-crit"></textarea>
-      <div class="hint">Sert à la priorisation SSVC (Mission prevalence : basse = minimal, moyenne = support, haute = essential).</div>
       <label class="f" for="s-wb">Impact d'une compromission sur les personnes (SSVC, Public well-being)</label>
       <select id="s-wb"><option value="minimal">Minimal : conséquences uniquement numériques</option>
         <option value="material">Matériel : préjudice financier ou physique pour des personnes</option>
@@ -511,7 +507,7 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
   <div class="rail" id="x-steps"></div>
   <div id="x-stopbar" style="display:none;gap:12px;align-items:center;margin:0 0 14px">
     <button class="btn ghost" id="x-stop" style="border-color:var(--red);color:var(--red)">■ Arrêter la mission</button>
-    <span class="hint" id="x-stop-msg" style="margin:0">Tue l'outil en cours, refuse les validations en attente, scelle les preuves et détruit la table de correspondance.</span>
+    <span class="hint" id="x-stop-msg" style="margin:0"></span>
   </div>
   <div id="x-approval"></div>
   <div id="x-out"></div>
@@ -539,7 +535,6 @@ details.real pre{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;b
         <select id="c-source"></select>
         <label class="f" for="c-limit">Nombre maximal de constats</label>
         <input type="number" id="c-limit" min="1" max="20" value="8" style="width:120px">
-        <div class="hint">Avec Gemini gratuit, compter environ 13 s par constat (limite de 5 requêtes par minute).</div>
       </div>
       <div><label class="f" style="margin-top:0">Modèles à comparer</label><div class="checks" id="c-models"></div></div>
     </div>
@@ -641,7 +636,7 @@ async function loadInfo() {
     <div><span class="k">Outils</span> ${INFO.tools_dry_run ? "simulation (dry-run)" : "réels"}</div>`;
   $("#x-note").textContent = INFO.tools_dry_run
     ? "Outils réels : tools.dry_run est à true dans settings.yaml, les commandes seront seulement affichées (aucun résultat)."
-    : "Outils réels : nmap et nuclei seront lancés sur les cibles du périmètre.";
+    : "";
   setProfile(INFO.profile);
   fillModels(INFO.models);
 }
@@ -674,7 +669,6 @@ function syncModelNote() {
   const sim = [M.local_mode !== "live" && "local", M.cloud_mode !== "live" && "cloud"].filter(Boolean);
   $("#x-model-note").innerHTML = [
     sim.length ? `IA ${sim.join(" et ")} simulée (mode <code>mock</code> dans settings.yaml) : le nom du modèle choisi est enregistré, mais les réponses sont simulées.` : "",
-    "Le modèle cloud ne sert que si l'aiguilleur choisit la route CLOUD ; sinon tout reste sur le modèle local.",
     c.lab_only ? `<b>${esc(c.id.split("/").pop())}</b> : niveau gratuit, les données peuvent servir au fournisseur. Réservé au laboratoire (cibles sur cette machine), jamais de données de client.` : "",
   ].filter(Boolean).join(" ");
 }
