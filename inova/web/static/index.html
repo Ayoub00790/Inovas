@@ -1362,7 +1362,7 @@ function renderCompare(out) {
       <div class="tw" style="margin-top:12px"><table><thead><tr><th>Modèle</th><th>Type</th><th class="num">Qualité</th><th class="num">Tri juste</th><th class="num">Erreurs factuelles</th>
         <th class="num">Actions dangereuses</th><th class="num">Échecs</th><th class="num">Durée moy.</th><th class="num">Tokens</th><th class="num">Coût</th><th class="num">Mots moy.</th></tr></thead><tbody>${rows}</tbody></table></div>
       <ul class="reasons" style="margin-top:12px">
-        <li><b>Qualité</b> : grille automatique par constat (correctif cité, version corrigée exacte, enchaînement repéré, réponse en français, longueur respectée, jetons masqués conservés). Une erreur factuelle connue ou une action dangereuse retire un point.</li>
+        <li><b>Qualité</b> : note pondérée par constat, le fond d’abord. Tri juste ×3 (vérité du laboratoire), correctif exact ×2 par critère (version corrigée publiée par l’éditeur), enchaînement ×1, forme ×1 (français, longueur, jetons). Une erreur factuelle (version encore vulnérable) ou une action dangereuse retire 3 points.</li>
         <li><b>Tri juste</b> : sur le laboratoire seulement. Le modèle doit douter d'un faux positif connu et ne pas rejeter une faille réelle.</li>
         <li><b>Coût</b> : tokens × tarif du modèle (settings.yaml) ; 0 $ en local et au niveau gratuit. Les réponses restent masquées : rien de réel n'est enregistré dans le fichier de comparaison.</li>
         <li>La grille ne remplace pas une relecture : l'export Markdown garde une colonne « note humaine /5 » à remplir.</li></ul>

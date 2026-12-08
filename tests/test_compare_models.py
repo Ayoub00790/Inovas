@@ -82,7 +82,7 @@ def test_verdict_explicite_fait_foi():
     assert verdict_of("Je pense que c'est grave.") is None
     s = score_answer("x", "Verdict : faux positif probable. La version observée par nmap contredit le test.",
                      "x", label="faux")
-    assert ("tri correct (attendu : faux positif)", True) in s["checks"] and s["verdict"] == "faux"
+    assert ("tri correct, attendu : faux positif (×3)", True) in s["checks"] and s["verdict"] == "faux"
     # verdict explicite contraire à la vérité terrain : tri faux, même si le texte exprime un doute
     s = score_answer("x", "Verdict : faille réelle. À vérifier toutefois.", "x", label="faux")
     assert s["triage_ok"] is False
@@ -140,3 +140,17 @@ def test_chauffe_ollama_non_comptee(settings, scope, monkeypatch):
     assert seen[0] == "chauffe" and seen.count("chauffe") == 1
     assert len(r["answers"]) == 4 and r["avg_latency_s"] == 1.0    # la chauffe (30 s) n'est pas comptée
     assert r["warmup_s"] is not None
+
+
+def test_grille_ponderee_le_fond_avant_la_forme():
+    """Un bon correctif et un bon tri valent plus qu'une réponse bien présentée mais fausse."""
+    sent = "Apache 2.4.49 sur [TARGET_IP_1] : CVE-2021-42013"
+    juste = ("Verdict : faille réelle. Exécution de code sur [TARGET_IP_1]. Correctif : mettre à jour Apache "
+             "vers la version 2.4.51 ou plus récente.")
+    fausse = ("Verdict : faux positif probable. Pour la sécurité de [TARGET_IP_1], il suffit de mettre à jour "
+              "Apache vers la version 2.4.50 et de surveiller les journaux du serveur.")
+    a = score_answer("CVE-2021-42013", juste, sent, label="vraie")
+    b = score_answer("CVE-2021-42013", fausse, sent, label="vraie")
+    assert a["points"] > b["points"] + 5
+    assert b["errors"] == ["propose 2.4.50, encore vulnérable"]
+    assert a["max"] == 2 * 2 + 1 + 3 + 1          # 2 critères de correctif ×2, enchaînement, tri ×3, forme

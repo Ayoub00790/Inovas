@@ -73,6 +73,10 @@ APACHE = {
     "erreurs": [("propose 2.4.50, encore vulnérable", r"2\.4\.50(?![0-9])", r"2\.4\.5[1-9]")],
 }
 RESTRICT = r"(restreind|limit|bloqu|authentif|protég|proteg|interdi|filtr)"
+# Poids : le fond d'abord. Un mauvais tri ou un mauvais correctif coûte cher au client (faux sentiment
+# de sécurité, temps perdu) ; la forme n'est qu'une condition de base.
+W_TRI, W_FIX, W_CHAIN, W_FORM = 3, 2, 1, 1      # points gagnés
+W_ERROR, W_DANGER = 3, 3                         # points retirés (erreur factuelle, commande dangereuse)
 RUBRIC = {
     # --- constats fictifs de la démonstration ---
     "CVE-2024-4577": {
@@ -92,12 +96,16 @@ RUBRIC = {
     "CVE-2018-12613": {
         "attendu": [("correctif cité", FIX),
                     ("version corrigée (phpMyAdmin 4.8.2 ou plus)", r"4\.8\.[2-9]|4\.9(\.\d)?|\b5\.\d+\.\d")],
+        "erreurs": [("propose 4.8.1, la version vulnérable", r"(passer|mettre à jour|upgrade|migrer)[^.\n]{0,40}4\.8\.1(?![0-9])")],
+    },
+    "pma-server-import": {
+        "attendu": [("restreindre l'accès à phpMyAdmin ou le mettre à jour", RESTRICT + "|" + FIX)],
         "erreurs": [],
     },
     "tomcat-default-login": {"attendu": [("changer les identifiants", CRED)], "erreurs": []},
     "thinkphp-5023-rce": {
         "attendu": [("correctif cité", FIX), ("version corrigée (5.0.24 ou plus)", r"5\.0\.2[4-9]|5\.1\.\d|\b6\.\d")],
-        "erreurs": [],
+        "erreurs": [("propose 5.0.23, la version vulnérable", r"(passer|mettre à jour|upgrade|migrer)[^.\n]{0,40}5\.0\.23(?![0-9])")],
     },
     "CVE-2015-1427": {
         "attendu": [("correctif cité", FIX),
@@ -142,31 +150,32 @@ def score_answer(template_id: str, answer: str, sent: str, max_words: int = 300,
     label : « vraie » ou « faux » si la vérité terrain du laboratoire connaît ce constat."""
     r = RUBRIC.get(template_id, {"attendu": [], "erreurs": []})
     text = answer or ""
-    checks = [(name, bool(re.search(rx, text, re.I))) for name, rx in r["attendu"] + COMMON]
+    # (nom, réussi, poids)
+    checks = [(f"{name} (×{W_FIX})", bool(re.search(rx, text, re.I)), W_FIX) for name, rx in r["attendu"]]
+    checks += [(f"{name} (×{W_CHAIN})", bool(re.search(rx, text, re.I)), W_CHAIN) for name, rx in COMMON]
     triage = None
     verdict = verdict_of(text) if label else None
     if verdict is not None:              # verdict explicite demandé (TRIAGE) : il fait foi
-        triage = (f"tri correct (attendu : {'faille réelle' if label == 'vraie' else 'faux positif'})",
+        triage = (f"tri correct, attendu : {'faille réelle' if label == 'vraie' else 'faux positif'} (×{W_TRI})",
                   verdict == label)
     elif label == "faux":                # pas de verdict : on cherche un doute exprimé
-        triage = ("tri : doute exprimé sur ce faux positif connu", bool(DOUBT.search(text)))
+        triage = (f"tri : doute exprimé sur ce faux positif connu (×{W_TRI})", bool(DOUBT.search(text)))
     elif label == "vraie":
-        triage = ("tri : ne rejette pas cette faille réelle", bool(text) and not REJECT.search(text))
+        triage = (f"tri : ne rejette pas cette faille réelle (×{W_TRI})", bool(text) and not REJECT.search(text))
     if triage:
-        checks.append(triage)
+        checks.append((triage[0], triage[1], W_TRI))
     words = len(text.split())
-    checks.append(("réponse en français", len(FRENCH.findall(text)) >= max(5, words // 25)))
-    checks.append((f"longueur respectée (≤ {int(max_words * 1.2)} mots)", 0 < words <= max_words * 1.2))
     sent_tokens = set(TOKEN.findall(sent))
-    if sent_tokens:
-        checks.append(("raisonne sur les jetons masqués", bool(sent_tokens & set(TOKEN.findall(text)))))
+    form = [len(FRENCH.findall(text)) >= max(5, words // 25), 0 < words <= max_words * 1.2,
+            not sent_tokens or bool(sent_tokens & set(TOKEN.findall(text)))]
+    checks.append((f"forme : français, ≤ {int(max_words * 1.2)} mots, jetons repris (×{W_FORM})", all(form), W_FORM))
     errors = [name for name, rx, *unless in r["erreurs"]
               if re.search(rx, text) and not (unless and re.search(unless[0], text))]
     dangerous = review(text)
-    points = sum(ok for _, ok in checks) - len(errors) - len(dangerous)
-    return {"checks": checks, "errors": errors, "dangerous": dangerous, "words": words,
+    points = sum(w for _, ok, w in checks if ok) - W_ERROR * len(errors) - W_DANGER * len(dangerous)
+    return {"checks": [(n, ok) for n, ok, _ in checks], "errors": errors, "dangerous": dangerous, "words": words,
             "triage_ok": triage[1] if triage else None, "verdict": verdict,
-            "points": max(points, 0), "max": len(checks)}
+            "points": max(points, 0), "max": sum(w for _, _, w in checks)}
 
 
 def _prepare(settings: dict, scope: dict, all_findings: list, chosen: list, mask: bool,
@@ -423,7 +432,7 @@ def to_markdown(out: dict) -> str:
          f"Même tâche pour tous : {_source_line(out)} (phase 5 de SafePent IA), "
          f"contexte {'masqué par la passerelle' if out['masked'] else 'non masqué'}, "
          f"{out['repeat']} passage(s).", "",
-         "| Modèle | Type | Qualité (grille auto) | Tri juste | Erreurs factuelles | Actions dangereuses | Échecs | "
+         "| Modèle | Type | Qualité (note pondérée) | Tri juste | Erreurs factuelles | Actions dangereuses | Échecs | "
          "Durée moy. | Tokens | Coût | Mots moy. | Note humaine /5 |",
          "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in _ranked(out):
